@@ -266,7 +266,7 @@ Logika timer dipakai bersama oleh server lokal dan versi online (`public/js/engi
 ## 10. Aplikasi Mac & Windows
 
 Installer ada di <https://github.com/senasigit/matador-stage-timer/releases/latest>
-(`.dmg` untuk Mac Apple Silicon / Intel, `.exe` untuk Windows).
+(`.dmg` untuk Mac Apple Silicon / Intel, macOS 12 Monterey atau lebih baru; `.exe` untuk Windows 10/11).
 
 - **Mac, pertama kali dibuka**: klik kanan → *Open* → *Open*. Di macOS terbaru: Pengaturan Sistem →
   Privasi & Keamanan → *Buka Saja*. Bila muncul "rusak / damaged": jalankan

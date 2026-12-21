@@ -1,7 +1,7 @@
 {
   "name": "matador-stage-timer",
   "productName": "Stage Timer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Stage Timer Matador TV — aplikasi desktop (controller FOH + layar panggung)",
   "main": "main.js",
   "private": true,
@@ -14,19 +14,34 @@
     "dist:win": "npm run stage && electron-builder --win --x64 --publish never"
   },
   "devDependencies": {
-    "electron": "45.8.2",
+    "electron": "43.10.1",
     "electron-builder": "26.18.0"
   },
   "build": {
     "appId": "tv.matador.stagetimer",
     "productName": "Stage Timer",
     "artifactName": "Stage-Timer-${version}-${os}-${arch}.${ext}",
-    "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "preload.js", "updater.js", "package.json"],
-    "extraResources": [{ "from": "content", "to": "content" }],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "updater.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "content",
+        "to": "content"
+      }
+    ],
     "asar": true,
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "category": "public.app-category.productivity",
       "identity": "-",
       "hardenedRuntime": false,
@@ -35,10 +50,22 @@
         "NSCameraUsageDescription": "Stage Timer memakai kamera / capture card HDMI untuk menampilkan video di layar panggung.",
         "NSMicrophoneUsageDescription": "Stage Timer tidak merekam suara; izin ini diminta bersama kamera oleh macOS.",
         "NSLocalNetworkUsageDescription": "Stage Timer menghubungkan layar panggung, HP dan QLab di jaringan venue."
-      }
+      },
+      "minimumSystemVersion": "12.0"
     },
-    "dmg": { "title": "Stage Timer" },
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "dmg": {
+      "title": "Stage Timer"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
