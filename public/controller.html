@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d11">
+<title>Controller FOH · Stage Timer</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/css/ui.css">
+<link rel="stylesheet" href="/css/controller.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.6v14.8c0 .8.9 1.3 1.6.9l12-7.4c.6-.4.6-1.4 0-1.8l-12-7.4C7.9 3.3 7 3.8 7 4.6z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="5.5" y="4" width="4.5" height="16" rx="1.2"/><rect x="14" y="4" width="4.5" height="16" rx="1.2"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M19 20 9 12l10-8v16z"/><path d="M5 19V5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m5 4 10 8-10 8V4z"/><path d="M19 5v14"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-auto" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18" /><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-flash" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></symbol>
+  <symbol id="i-blackout" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M3 3l18 18"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-onair" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></symbol>
+  <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="brandmark">
+    <span class="logo"><svg class="ic"><use href="#i-clock"/></svg></span>
+    <div><b id="hdrBrand">STAGE TIMER</b><small>Controller FOH · Time keeper</small></div>
+  </div>
+  <div class="hdr-clock" title="Waktu nyata sesuai zona lokasi"><span id="hdrClock">--:--:--</span><small id="hdrTz"></small></div>
+  <div class="hdr-right">
+    <span class="conn" id="conn"><i class="dot"></i><span>Menghubungkan…</span></span>
+    <span class="pill" id="cntDisplay" title="Layar panggung yang terhubung"><svg class="ic"><use href="#i-monitor"/></svg><b>0</b></span>
+    <span class="pill" id="cntRemote" title="HP yang terhubung"><svg class="ic"><use href="#i-phone"/></svg><b>0</b></span>
+    <a class="btn sm" href="/display" target="_blank" rel="noopener"><svg class="ic"><use href="#i-external"/></svg>Buka layar</a>
+    <button class="btn sm" id="btnConnect"><svg class="ic"><use href="#i-phone"/></svg>Hubungkan HP</button>
+    <button class="btn sm icon" id="btnSettings" title="Pengaturan" aria-label="Pengaturan"><svg class="ic"><use href="#i-settings"/></svg></button>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="col">
+    <!-- LIVE -->
+    <div class="card live">
+      <div class="preview-wrap">
+        <div class="preview" id="preview"><iframe src="/display?preview=1" title="Preview layar panggung" tabindex="-1"></iframe></div>
+        <span class="preview-tag">PREVIEW LAYAR</span>
+      </div>
+      <div class="now">
+        <div class="now-top"><span class="badge" id="nowState">SIAP</span><span id="nowPos"></span></div>
+        <div class="now-title" id="nowTitle">—</div>
+        <div class="now-speaker" id="nowSpeaker"></div>
+        <div class="now-time" id="nowTime">--:--</div>
+        <div class="now-bar"><i id="nowBar"></i></div>
+        <dl class="now-meta">
+          <div><dt>Selesai ±</dt><dd id="nowEnd">--:--</dd></div>
+          <div><dt>Akhir show ±</dt><dd id="showEnd">--:--</dd></div>
+          <div><dt>Berikutnya</dt><dd id="nowNext">—</dd></div>
+        </dl>
+      </div>
+    </div>
+
+    <!-- TRANSPORT -->
+    <div class="card transport">
+      <div class="tp-main">
+        <button class="btn big" data-act="prev" title="Timer sebelumnya (←)"><svg class="ic"><use href="#i-prev"/></svg>Sebelumnya</button>
+        <button class="btn big go" id="btnToggle" data-act="toggle" title="Mulai / jeda (Spasi)"><svg class="ic fill"><use href="#i-play"/></svg><span>MULAI</span></button>
+        <button class="btn big" data-act="reset" title="Ulang dari awal (R)"><svg class="ic"><use href="#i-reset"/></svg>Ulang</button>
+        <button class="btn big" data-act="next" title="Timer berikutnya (→). Jika timer sedang jalan, timer berikutnya langsung mulai.">Berikutnya<svg class="ic"><use href="#i-next"/></svg></button>
+      </div>
+      <div class="tp-adjust">
+        <span class="lbl">Ubah waktu</span>
+        <button class="btn sm" data-act="sub" data-sec="300">−5 mnt</button>
+        <button class="btn sm" data-act="sub" data-sec="60" title="Kurangi 1 menit (−)">−1 mnt</button>
+        <button class="btn sm" data-act="sub" data-sec="10">−10 dtk</button>
+        <span class="sep"></span>
+        <button class="btn sm" data-act="add" data-sec="10">+10 dtk</button>
+        <button class="btn sm" data-act="add" data-sec="60" title="Tambah 1 menit (+)">+1 mnt</button>
+        <button class="btn sm" data-act="add" data-sec="300">+5 mnt</button>
+      </div>
+    </div>
+
+    <!-- PESAN -->
+    <div class="card message">
+      <h2>Pesan ke panggung <span class="msg-status" id="msgStatus">Tidak tampil</span></h2>
+      <textarea id="msgText" rows="2" maxlength="300" placeholder="Ketik pesan untuk host / talent…   (Enter = tampilkan, Shift+Enter = baris baru)"></textarea>
+      <div class="msg-row">
+        <div class="colors" id="msgColors" role="radiogroup" aria-label="Warna pesan">
+          <button class="c-white on" data-color="white" title="Putih" aria-label="Putih"></button>
+          <button class="c-yellow" data-color="yellow" title="Kuning" aria-label="Kuning"></button>
+          <button class="c-green" data-color="green" title="Hijau" aria-label="Hijau"></button>
+          <button class="c-red" data-color="red" title="Merah" aria-label="Merah"></button>
+        </div>
+        <label class="check"><input type="checkbox" id="msgBlink"> Kedip</label>
+        <span class="spacer"></span>
+        <button class="btn" id="msgHide" title="Sembunyikan pesan (Esc)"><svg class="ic"><use href="#i-x"/></svg>Sembunyikan</button>
+        <button class="btn primary" id="msgShow"><svg class="ic"><use href="#i-send"/></svg>Tampilkan</button>
+      </div>
+      <div class="presets" id="presets"></div>
+    </div>
+  </section>
+
+  <section class="col">
+    <!-- RUNDOWN -->
+    <div class="card rundown">
+      <h2>Rundown <span class="h-actions"><button class="btn sm" id="btnAdd"><svg class="ic"><use href="#i-plus"/></svg>Tambah timer</button></span></h2>
+      <ol class="rows" id="rows"></ol>
+      <div class="rundown-foot" id="rundownFoot"></div>
+    </div>
+
+    <!-- DOKUMEN -->
+    <div class="card docs" id="docsCard">
+      <h2>Dokumen &amp; presentasi
+        <span class="h-actions">
+          <label class="btn sm" for="fileIn"><svg class="ic"><use href="#i-upload"/></svg>Upload</label>
+          <input type="file" id="fileIn" hidden multiple accept=".pdf,.ppt,.pptx,.pps,.ppsx,.key,.odp,.doc,.docx,.rtf,.odt,.pages,.xls,.xlsx,.ods,.numbers,.png,.jpg,.jpeg,.webp,.gif">
+        </span>
+      </h2>
+      <div class="doc-live" id="docLive" hidden>
+        <div class="doc-name"><span id="docName"></span><span class="doc-live-tag" id="docLiveTag">DI LAYAR</span></div>
+        <div class="doc-thumbs">
+          <figure><div class="thumb" id="thCur"></div><figcaption>Sekarang</figcaption></figure>
+          <figure><div class="thumb next" id="thNext"></div><figcaption>Berikutnya</figcaption></figure>
+        </div>
+        <div class="doc-nav">
+          <button class="btn" data-doc="doc_prev" title="Halaman sebelumnya (Page Up)"><svg class="ic"><use href="#i-left"/></svg>Sebelumnya</button>
+          <div class="pg"><b id="docPage">1</b><span>/ <span id="docPages">?</span></span></div>
+          <button class="btn" data-doc="doc_next" title="Halaman berikutnya (Page Down / clicker)">Berikutnya<svg class="ic"><use href="#i-right"/></svg></button>
+        </div>
+        <div class="doc-acts">
+          <button class="btn" id="docToggle"><svg class="ic"><use href="#i-monitor"/></svg><span>Tampilkan di layar</span></button>
+          <label class="check"><input type="checkbox" id="docPip"> Timer kecil di pojok</label>
+        </div>
+      </div>
+      <ul class="doc-list" id="docList"></ul>
+      <div class="upl" id="upl" hidden><div class="upl-bar"><i id="uplBar"></i></div><span id="uplText"></span></div>
+      <div class="drop" id="drop">
+        <svg class="ic"><use href="#i-upload"/></svg>
+        <div><b>Tarik file ke sini</b> atau klik Upload<br><span>PDF · PowerPoint · Word · Excel · gambar</span></div>
+      </div>
+    </div>
+
+    <!-- LAYAR -->
+    <div class="card screen">
+      <h2>Layar panggung</h2>
+      <div class="field-row">
+        <span class="lbl">Mode</span>
+        <div class="seg" id="segTheme">
+          <button data-v="night"><svg class="ic"><use href="#i-moon"/></svg>Malam</button>
+          <button data-v="day"><svg class="ic"><use href="#i-sun"/></svg>Siang</button>
+          <button data-v="auto" title="Siang 06:00–18:00, malam di luar itu"><svg class="ic"><use href="#i-auto"/></svg>Otomatis</button>
+        </div>
+      </div>
+      <div class="field-row">
+        <span class="lbl">Kecerahan</span>
+        <input type="range" id="bright" min="5" max="100" step="5" value="100" aria-label="Kecerahan layar">
+        <b class="bright-val" id="brightVal">100%</b>
+      </div>
+      <div class="toggles">
+        <button class="btn" id="tFlash" title="Kedipkan layar untuk menarik perhatian (F)"><svg class="ic"><use href="#i-flash"/></svg>Flash</button>
+        <button class="btn" id="tBlackout" title="Layar hitam (B)"><svg class="ic"><use href="#i-blackout"/></svg>Blackout</button>
+        <button class="btn" id="tOnAir" title="Indikator ON AIR (O)"><svg class="ic"><use href="#i-onair"/></svg>On Air</button>
+        <button class="btn" id="tClock" title="Tampilkan jam besar (J)"><svg class="ic"><use href="#i-clock"/></svg>Jam besar</button>
+      </div>
+      <div class="checks">
+        <span class="lbl">Tampilkan</span>
+        <label class="check"><input type="checkbox" data-disp="showClock"> Jam</label>
+        <label class="check"><input type="checkbox" data-disp="showTitle"> Judul</label>
+        <label class="check"><input type="checkbox" data-disp="showSpeaker"> Nama</label>
+        <label class="check"><input type="checkbox" data-disp="showNext"> Berikutnya</label>
+        <label class="check"><input type="checkbox" data-disp="showProgress"> Progress</label>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="keys">
+  <span><kbd>Spasi</kbd> mulai/jeda</span><span><kbd>←</kbd> <kbd>→</kbd> timer</span><span><kbd>R</kbd> ulang</span>
+  <span><kbd>+</kbd> <kbd>−</kbd> 1 menit</span><span><kbd>M</kbd> ketik pesan</span><span><kbd>Esc</kbd> sembunyikan pesan</span>
+  <span><kbd>F</kbd> flash</span><span><kbd>B</kbd> blackout</span><span><kbd>D</kbd> siang/malam</span><span><kbd>O</kbd> on air</span>
+  <span><kbd>PgUp</kbd> <kbd>PgDn</kbd> halaman dokumen (clicker)</span>
+</footer>
+
+<!-- Dialog: edit timer -->
+<dialog class="dlg" id="dlgTimer">
+  <form id="formTimer" autocomplete="off">
+    <div class="dlg-head"><h3 id="dlgTimerTitle">Edit timer</h3><button type="button" class="btn sm icon ghost" data-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <label class="fld"><span>Judul segmen</span><input type="text" name="title" maxlength="80" required placeholder="mis. Segmen 1 — Talkshow"></label>
+    <label class="fld"><span>Nama host / pembicara <em>(opsional)</em></span><input type="text" name="speaker" maxlength="80" placeholder="mis. Rina &amp; Dodi"></label>
+    <div class="fld"><span>Jenis timer</span>
+      <div class="seg" id="segMode">
+        <button type="button" data-v="down">Hitung mundur</button>
+        <button type="button" data-v="up">Hitung maju</button>
+        <button type="button" data-v="tod">Sampai jam…</button>
+      </div>
+    </div>
+    <div class="fld" id="fldDur"><span id="durLabel">Durasi</span>
+      <input type="text" name="duration" placeholder="contoh: 5:00  atau  5 (menit)">
+      <div class="quick" id="quickDur">
+        <button type="button" class="chip" data-min="1">1 mnt</button><button type="button" class="chip" data-min="3">3</button>
+        <button type="button" class="chip" data-min="5">5</button><button type="button" class="chip" data-min="10">10</button>
+        <button type="button" class="chip" data-min="15">15</button><button type="button" class="chip" data-min="30">30</button>
+        <button type="button" class="chip" data-min="60">60</button>
+      </div>
+    </div>
+    <label class="fld" id="fldTarget" hidden><span>Selesai tepat pukul</span><input type="time" name="target"><span class="hint">Timer menghitung mundur sampai jam ini (waktu lokasi), mis. siaran berakhir 21:00.</span></label>
+    <div class="grid2">
+      <label class="fld"><span><i class="sw y"></i>Kuning saat sisa</span><input type="text" name="yellow" placeholder="1:00"></label>
+      <label class="fld"><span><i class="sw r"></i>Merah saat sisa</span><input type="text" name="red" placeholder="0:15"></label>
+    </div>
+    <div class="dlg-foot">
+      <button type="button" class="btn danger ghost" id="btnDelete"><svg class="ic"><use href="#i-trash"/></svg>Hapus</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Batal</button>
+      <button type="submit" class="btn primary">Simpan</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Dialog: hubungkan perangkat -->
+<dialog class="dlg wide" id="dlgConnect">
+  <div class="dlg-head"><h3>Hubungkan perangkat</h3><button type="button" class="btn sm icon ghost" data-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <p class="note">Semua perangkat harus tersambung ke <b>Wi-Fi / LAN yang sama</b> dengan komputer ini. Scan QR dengan kamera HP, atau ketik alamatnya di browser.</p>
+  <div class="ip-pick" id="ipPick" hidden><span>Jaringan:</span><select id="ipSelect"></select></div>
+  <div class="connect-grid">
+    <div class="connect-item">
+      <h4><svg class="ic"><use href="#i-phone"/></svg>Remote HP</h4>
+      <p>Kirim pesan ke panggung &amp; kontrol timer dari HP.</p>
+      <div class="qr" id="qrHp"></div>
+      <div class="url-row"><code id="urlHp"></code><button class="btn sm icon" data-copy="urlHp" title="Salin"><svg class="ic"><use href="#i-copy"/></svg></button></div>
+    </div>
+    <div class="connect-item">
+      <h4><svg class="ic"><use href="#i-monitor"/></svg>Layar panggung</h4>
+      <p>Buka di TV / laptop / tablet panggung, lalu klik untuk layar penuh.</p>
+      <div class="qr" id="qrDisplay"></div>
+      <div class="url-row"><code id="urlDisplay"></code><button class="btn sm icon" data-copy="urlDisplay" title="Salin"><svg class="ic"><use href="#i-copy"/></svg></button></div>
+    </div>
+    <div class="connect-item">
+      <h4><svg class="ic"><use href="#i-settings"/></svg>Controller lain</h4>
+      <p>Laptop lain (mis. operator dokumen / show director) bisa membuka controller ini juga.</p>
+      <div class="qr" id="qrCtrl"></div>
+      <div class="url-row"><code id="urlCtrl"></code><button class="btn sm icon" data-copy="urlCtrl" title="Salin"><svg class="ic"><use href="#i-copy"/></svg></button></div>
+    </div>
+  </div>
+</dialog>
+
+<!-- Dialog: pengaturan -->
+<dialog class="dlg wide" id="dlgSettings">
+  <div class="dlg-head"><h3>Pengaturan</h3><button type="button" class="btn sm icon ghost" data-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="tabs" id="setTabs">
+    <button data-tab="umum" class="on">Umum</button>
+    <button data-tab="qlab">QLab &amp; API</button>
+    <button data-tab="st">stagetimer.io</button>
+  </div>
+
+  <section data-pane="umum">
+    <div class="grid2">
+      <label class="fld"><span>Nama acara (tampil di layar)</span><input type="text" id="setBrand" maxlength="40"></label>
+      <label class="fld"><span>Format jam</span>
+        <select id="setH12"><option value="0">24 jam (21:30)</option><option value="1">12 jam (9:30 PM)</option></select>
+      </label>
+    </div>
+    <label class="fld"><span>Zona waktu jam (waktu nyata sesuai lokasi)</span><select id="setTz"></select></label>
+    <label class="fld"><span>Pesan cepat <em>(satu per baris)</em></span><textarea id="setPresets" rows="6"></textarea></label>
+    <label class="check"><input type="checkbox" id="setRemote"> HP boleh mengontrol timer &amp; dokumen (bila dimatikan, HP hanya bisa kirim pesan)</label>
+    <div class="dlg-foot"><span class="spacer"></span><button class="btn primary" id="saveUmum">Simpan</button></div>
+  </section>
+
+  <section data-pane="qlab" hidden>
+    <p class="note" id="qlabIntro"></p>
+    <ol class="steps">
+      <li><b>QLab → Workspace Settings → Network</b>: buat patch baru, tipe <b>OSC</b>, protokol <b>UDP</b>, tujuan <code id="qIp">IP</code> port <code id="qPort">7777</code>. Jika QLab di Mac yang sama, pakai <code>127.0.0.1</code>.</li>
+      <li>Buat <b>Network Cue</b>, pilih patch tadi, lalu isi pesan OSC dari tabel di bawah, mis. <code>/timer/start</code>.</li>
+      <li>Alternatif tanpa OSC: <b>Script Cue</b> berisi <code id="qCurl">do shell script "curl -s http://127.0.0.1:3000/api/start"</code></li>
+    </ol>
+    <div class="table-wrap">
+      <table class="cmd-table">
+        <thead><tr><th>OSC (QLab)</th><th>HTTP (Companion / Stream Deck / script)</th><th>Fungsi</th></tr></thead>
+        <tbody id="cmdTable"></tbody>
+      </table>
+    </div>
+    <p class="hint-line">Status langsung (JSON) untuk aplikasi lain: <code id="qStatus">/api/status</code></p>
+  </section>
+
+  <section data-pane="st" hidden>
+    <p class="note">Teruskan setiap perintah dari aplikasi ini ke <b>room stagetimer.io</b> — berguna untuk layar cadangan atau remote lewat internet. Buat rundown yang <b>sama urutannya</b> di stagetimer.io. API key ada di stagetimer.io → menu room → <i>API</i>. Butuh koneksi internet.</p>
+    <label class="check st-enable"><input type="checkbox" id="stEnabled"> Aktifkan integrasi stagetimer.io</label>
+    <div class="grid2">
+      <label class="fld"><span>Room ID</span><input type="text" id="stRoom" maxlength="40" placeholder="mis. 6ADP4P5U"></label>
+      <label class="fld"><span>API key</span><input type="password" id="stKey" maxlength="200" placeholder="tempel API key" autocomplete="off"></label>
+    </div>
+    <div class="st-status" id="stStatus"></div>
+    <div class="dlg-foot"><button class="btn" id="stTest">Tes koneksi</button><span class="spacer"></span><button class="btn primary" id="stSave">Simpan</button></div>
+  </section>
+</dialog>
+
+<script src="/js/core.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/qr.js"></script>
+<script src="/js/docview.js"></script>
+<script src="/js/controller.js"></script>
+</body>
+</html>

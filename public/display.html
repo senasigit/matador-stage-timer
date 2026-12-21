@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>Layar Panggung · Stage Timer</title>
+<link rel="icon" href="/favicon.svg">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font-family: Arial, Helvetica, sans-serif; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
+  body.idle, body.idle * { cursor: none !important; }
+
+  #stage {
+    --bg: #000; --fg: #fff; --muted: #8d939c; --track: #1d2025;
+    --yellow: #ffc400; --red: #ff3131; --green: #22d36a;
+    position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+    display: flex; flex-direction: column; overflow: hidden;
+    background: var(--bg); color: var(--fg);
+    transition: background-color .4s, color .4s;
+  }
+  #stage.day {
+    --bg: #fff; --fg: #000; --muted: #4a4f57; --track: #e2e4e8;
+    --yellow: #b05f00; --red: #d10000; --green: #00873b;
+  }
+
+  /* Header: nama acara + jam lokasi */
+  .top { flex: 0 0 auto; height: 10vh; box-sizing: border-box; padding: 2.4vh 3vw 0; display: flex; align-items: center; justify-content: space-between; gap: 3vw; }
+  .brand { display: flex; align-items: center; gap: 1.2vw; min-width: 0; font-size: 3.2vh; font-weight: bold; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .onair { display: none; background: var(--red); color: #fff; padding: .6vh 1.1vw; border-radius: .8vh; letter-spacing: .1em; }
+  .onair.on { display: inline-block; }
+  .clock { font-size: 6.4vh; font-weight: bold; white-space: nowrap; }
+  .clock small { font-size: .45em; color: var(--muted); margin-left: .5em; letter-spacing: .06em; }
+  .no-clock .clock { visibility: hidden; }
+
+  /* Area timer */
+  .main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; padding: 1vh 3vw 3vh; box-sizing: border-box; }
+  .titlerow { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 1.6vw; max-width: 94vw; min-height: 1vh; }
+  .title { font-size: 6.4vh; font-weight: bold; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .no-title .title { display: none; }
+  #stage.view-clock .title { display: block; color: var(--muted); font-size: 5vh; }
+  .overtag { display: none; flex: 0 0 auto; background: var(--red); color: #fff; font-size: 3.6vh; font-weight: bold; letter-spacing: .14em; padding: .7vh 1.4vw; border-radius: .8vh; }
+  .phase-over .overtag { display: inline-block; }
+  .view-clock .overtag { display: none !important; }
+
+  .timerbox { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .timer { display: inline-block; font-weight: bold; line-height: 1; white-space: nowrap; letter-spacing: -.01em; font-size: 20vh; transition: color .3s; }
+  .phase-yellow .timer { color: var(--yellow); }
+  .phase-red .timer, .phase-over .timer { color: var(--red); }
+  .phase-over { animation: overpulse 1.2s ease-in-out infinite; }
+  @keyframes overpulse { 50% { box-shadow: inset 0 0 0 1.4vh var(--red); } }
+
+  .sub { flex: 0 0 auto; display: flex; justify-content: center; gap: 4vw; max-width: 94vw; min-height: 5.6vh; font-size: 4.6vh; font-weight: bold; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .sub span:empty { display: none; }
+  .no-speaker #speaker, .no-next #next, .view-clock .sub { display: none; }
+
+  .progress { flex: 0 0 auto; width: 100%; height: 1.6vh; margin-top: 2.4vh; border-radius: 1vh; background: var(--track); overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--green); transition: width .25s linear, background-color .3s; }
+  .phase-yellow .progress i { background: var(--yellow); }
+  .phase-red .progress i, .phase-over .progress i { background: var(--red); }
+  .no-progress .progress, .view-clock .progress { display: none; }
+  .no-bar .progress { visibility: hidden; }
+
+  /* Pesan untuk host / talent */
+  .message { display: none; flex: 0 0 40%; box-sizing: border-box; padding: 2.4vh 4vw 3.4vh; border-top: .5vh solid var(--track); align-items: center; justify-content: center; text-align: center; overflow: hidden; }
+  .has-msg .message { display: flex; }
+  .msgtext { width: 100%; font-weight: bold; line-height: 1.12; white-space: pre-line; overflow-wrap: normal; word-break: normal; }
+  .message.c-white .msgtext { color: var(--fg); }
+  .message.c-yellow .msgtext { color: var(--yellow); }
+  .message.c-green .msgtext { color: var(--green); }
+  .message.c-red .msgtext { color: var(--red); }
+  .message.blink .msgtext { animation: blink 1s steps(1, end) infinite; }
+  @keyframes blink { 50% { opacity: .12; } }
+
+  /* Dokumen / presentasi */
+  .docbox { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; align-items: center; justify-content: center; background: var(--bg); }
+  .doc-on .top, .doc-on .main { display: none; }
+  .doc-on .docbox { display: flex; }
+  .docbox canvas { display: block; }
+  #docimg { display: none; width: 100%; height: 100%; object-fit: contain; }
+  .doc-img #docimg { display: block; }
+  .doc-img .docbox canvas { display: none; }
+  .docerr { position: absolute; left: 0; right: 0; top: 45%; text-align: center; font-size: 3vh; color: var(--muted); }
+  .doc-on .message { position: absolute; left: 0; right: 0; bottom: 0; height: 24%; z-index: 3; background: rgba(0, 0, 0, .88); border-top-color: var(--red); }
+  .doc-on .message.c-white .msgtext { color: #fff; }
+
+  .pip { display: none; position: absolute; right: 2vw; bottom: 2.6vh; z-index: 4; background: rgba(0, 0, 0, .8); color: #fff; border: .3vh solid rgba(255, 255, 255, .18); border-radius: 1.4vh; padding: 1vh 1.6vw 1.2vh; text-align: right; }
+  .pip-on .pip { display: block; }
+  .pip span { display: block; max-width: 30vw; font-size: 2.3vh; font-weight: bold; color: #b9bec6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pip b { display: block; font-size: 9vh; line-height: 1.05; }
+  .phase-yellow .pip b { color: #ffc400; }
+  .phase-red .pip b, .phase-over .pip b { color: #ff3b30; }
+  .has-msg.pip-on .pip { bottom: calc(24% + 2.6vh); }
+
+  /* Lapisan efek */
+  #flash, #dim, #blackout { position: fixed; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
+  #flash { z-index: 5; opacity: 0; background: #fff; }
+  #dim { z-index: 6; opacity: 0; background: #000; }
+  #blackout { z-index: 7; display: none; background: #000; }
+  #offline { position: fixed; right: 1.2vw; bottom: 1.4vh; z-index: 8; display: none; background: #c00; color: #fff; font-size: 1.9vh; font-weight: bold; padding: .5vh 1vw; border-radius: .6vh; }
+  #hint { position: fixed; left: 50%; bottom: 5vh; z-index: 8; transform: translateX(-50%); background: rgba(120, 120, 120, .35); color: #fff; font-size: 2.2vh; font-weight: bold; padding: 1.2vh 2vw; border-radius: 1vh; transition: opacity .6s; white-space: nowrap; }
+  #hint.hide { opacity: 0; }
+  .preview #hint, .preview #offline { display: none !important; }
+</style>
+</head>
+<body>
+<div id="stage" class="phase-normal">
+  <header class="top">
+    <div class="brand"><span class="onair" id="onair">● ON AIR</span><span id="brand"></span></div>
+    <div class="clock"><span id="clock">--:--:--</span><small id="tz"></small></div>
+  </header>
+  <main class="main">
+    <div class="titlerow"><span class="overtag">LEWAT WAKTU</span><span class="title" id="title">Menghubungkan…</span></div>
+    <div class="timerbox" id="timerbox"><span class="timer" id="timer">--:--</span></div>
+    <div class="sub"><span id="speaker"></span><span id="next"></span></div>
+    <div class="progress"><i id="bar"></i></div>
+  </main>
+  <div class="docbox" id="docbox"><img id="docimg" alt=""><div class="docerr" id="docerr"></div></div>
+  <div class="pip" id="pip"><span id="pipTitle"></span><b id="pipTime"></b></div>
+  <div class="message" id="msg"><div class="msgtext" id="msgText"></div></div>
+</div>
+<div id="flash"></div>
+<div id="dim"></div>
+<div id="blackout"></div>
+<div id="offline">● OFFLINE — menyambung ulang…</div>
+<div id="hint">Klik / ketuk layar untuk layar penuh</div>
+
+<script src="/js/core.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/docview.js"></script>
+<script>
+(function () {
+  'use strict';
+  var C = window.STCore;
+  var preview = /[?&]preview=1/.test(location.search);
+  if (preview) document.body.className = 'preview';
+  function $(id) { return document.getElementById(id); }
+
+  var stage = $('stage'), elTimer = $('timer'), elBox = $('timerbox'), elTitle = $('title'),
+      elSpeaker = $('speaker'), elNext = $('next'), elClock = $('clock'), elTz = $('tz'), elBar = $('bar'),
+      elMsg = $('msg'), elMsgText = $('msgText'), elDim = $('dim'), elBlack = $('blackout'), elFlash = $('flash'),
+      elOff = $('offline'), elBrand = $('brand'), elOnAir = $('onair'), elDoc = $('docbox'), elDocImg = $('docimg'),
+      elDocErr = $('docerr'), elPipTitle = $('pipTitle'), elPipTime = $('pipTime');
+
+  var S = null;
+  var cache = {};
+  var classes = {};
+  var curPhase = 'normal';
+  var fitKey = '';
+  var msgFitKey = '';
+
+  function setText(el, key, v) { v = v == null ? '' : String(v); if (cache[key] !== v) { cache[key] = v; el.textContent = v; } }
+  function cls(name, on) {
+    on = !!on;
+    if (classes[name] === on) return;
+    classes[name] = on;
+    if (on) stage.classList.add(name); else stage.classList.remove(name);
+  }
+
+  ST.connect(preview ? 'preview' : 'display');
+  ST.onStatus(function (ok) { elOff.style.display = ok ? 'none' : 'block'; });
+  ST.on(function (s) { S = s; applyState(); });
+
+  function applyState() {
+    var d = S.display || {};
+    setText(elBrand, 'brand', d.brand || '');
+    cls('no-clock', !d.showClock);
+    cls('no-title', !d.showTitle);
+    cls('no-speaker', !d.showSpeaker);
+    cls('no-progress', !d.showProgress);
+    cls('no-next', !d.showNext);
+    cls('view-clock', d.view === 'clock');
+    elOnAir.className = d.onAir ? 'onair on' : 'onair';
+    elDim.style.opacity = String((100 - (d.brightness || 100)) / 100);
+    elBlack.style.display = d.blackout ? 'block' : 'none';
+
+    var m = S.message || {};
+    var show = !!(m.visible && m.text);
+    cls('has-msg', show);
+    if (show) {
+      setText(elMsgText, 'msg', m.text);
+      elMsg.className = 'message c-' + (m.color || 'white') + (m.blink ? ' blink' : '');
+    }
+    tick();
+  }
+
+  // ---------- Ukuran huruf otomatis ----------
+  function fitTimer(text) {
+    var W = elBox.clientWidth, H = elBox.clientHeight;
+    var key = text.replace(/\d/g, '0') + '|' + W + 'x' + H;
+    if (key === fitKey || !W || !H) return;
+    fitKey = key;
+    elTimer.style.fontSize = '100px';
+    var w = elTimer.offsetWidth || 1;
+    elTimer.style.fontSize = Math.max(10, Math.floor(Math.min(100 * W * 0.97 / w, H * 1.06))) + 'px';
+  }
+
+  function fitMsg() {
+    if (!classes['has-msg']) return;
+    var W = elMsg.clientWidth, H = elMsg.clientHeight;
+    var key = (cache.msg || '') + '|' + W + 'x' + H;
+    if (key === msgFitKey || !W || !H) return;
+    msgFitKey = key;
+    var cs = window.getComputedStyle(elMsg);
+    var innerH = H - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    var lo = 8, hi = Math.max(16, innerH), best = lo;
+    for (var i = 0; i < 16; i++) {
+      var mid = (lo + hi) / 2;
+      elMsgText.style.fontSize = mid + 'px';
+      if (elMsgText.scrollWidth <= elMsgText.clientWidth + 1 && elMsgText.offsetHeight <= innerH + 1) { best = mid; lo = mid; }
+      else hi = mid;
+    }
+    elMsgText.style.fontSize = Math.floor(best) + 'px';
+  }
+
+  // ---------- Dokumen ----------
+  var docKey = '', docTok = 0, pageCache = {}, pageKeys = [], metaSent = {};
+
+  function currentDoc() {
+    var m = S.media || {};
+    if (!m.visible || !m.docId) return null;
+    var list = S.docs || [];
+    for (var i = 0; i < list.length; i++) if (list[i].id === m.docId && list[i].status === 'ready') return list[i];
+    return null;
+  }
+
+  function getPage(url, page, W, H) {
+    var key = url + '#' + page + '@' + W + 'x' + H;
+    if (pageCache[key]) return pageCache[key];
+    var c = document.createElement('canvas');
+    var p = window.STDoc.render(url, page, c, W, H).then(function (info) { return { canvas: c, info: info }; });
+    pageCache[key] = p;
+    pageKeys.push(key);
+    while (pageKeys.length > 6) delete pageCache[pageKeys.shift()];
+    p.then(null, function () { delete pageCache[key]; });
+    return p;
+  }
+
+  function updateDoc() {
+    var doc = currentDoc();
+    cls('doc-on', !!doc);
+    cls('pip-on', !!doc && S.media.pip !== false);
+    if (!doc) { docKey = ''; return; }
+    var W = elDoc.clientWidth, H = elDoc.clientHeight;
+    if (!W || !H) return;
+    var page = S.media.page || 1;
+    var key = doc.id + ':' + page + ':' + W + 'x' + H;
+    if (key === docKey) return;
+    docKey = key;
+    var url = '/media/' + encodeURIComponent(doc.file);
+    if (doc.kind === 'image') {
+      cls('doc-img', true);
+      if (elDocImg.getAttribute('src') !== url) elDocImg.setAttribute('src', url);
+      elDocErr.textContent = '';
+      return;
+    }
+    cls('doc-img', false);
+    if (!window.STDoc) { elDocErr.textContent = 'Penampil PDF tidak tersedia di browser ini'; return; }
+    var tok = ++docTok;
+    getPage(url, page, W, H).then(function (r) {
+      if (tok !== docTok) return;
+      elDocErr.textContent = '';
+      var old = elDoc.querySelector('canvas');
+      if (old !== r.canvas) { if (old) elDoc.removeChild(old); elDoc.appendChild(r.canvas); }
+      if (doc.pages !== r.info.pages && !metaSent[doc.id]) {
+        metaSent[doc.id] = true;
+        ST.send('doc_meta', { id: doc.id, pages: r.info.pages }, { silent: true });
+      }
+      // Siapkan halaman sebelum/sesudahnya supaya pindah slide instan.
+      if (r.info.page < r.info.pages) getPage(url, r.info.page + 1, W, H);
+      if (r.info.page > 1) getPage(url, r.info.page - 1, W, H);
+    }, function (e) {
+      if (tok === docTok) elDocErr.textContent = 'PDF tidak bisa ditampilkan: ' + ((e && e.message) || e);
+    });
+  }
+
+  // ---------- Loop tampilan ----------
+  function tick() {
+    if (!S) return;
+    var now = ST.now();
+    var d = S.display || {};
+    var tz = C.effectiveTz(S);
+
+    var day = C.isDay(d, now, tz);
+    if (classes.day !== day) { cls('day', day); elFlash.style.background = day ? '#000' : '#fff'; }
+
+    var clk = C.formatClock(now, tz, d.hour12, true);
+    setText(elClock, 'clock', clk);
+    setText(elTz, 'tz', C.tzLabel(tz));
+
+    var v = C.computeView(S, now, tz);
+    var text, phase;
+    if (d.view === 'clock') {
+      text = clk;
+      phase = 'normal';
+      setText(elTitle, 'title', C.formatDate(now, tz));
+    } else {
+      text = v.text;
+      phase = v.phase;
+      setText(elTitle, 'title', v.timer ? v.timer.title : 'Belum ada timer');
+      setText(elSpeaker, 'speaker', v.timer ? v.timer.speaker : '');
+      setText(elNext, 'next', v.next ? 'Berikutnya: ' + v.next.title : '');
+    }
+    setText(elTimer, 'timer', text);
+    if (phase !== curPhase) {
+      stage.classList.remove('phase-' + curPhase);
+      stage.classList.add('phase-' + phase);
+      curPhase = phase;
+    }
+
+    var pw = v.progress == null ? '' : (v.progress * 100).toFixed(1) + '%';
+    if (cache.pw !== pw) { cache.pw = pw; elBar.style.width = pw || '0'; }
+    cls('no-bar', v.progress == null);
+
+    var fa = d.flashAt || 0, fc = d.flashCount || 0, on = false;
+    if (fa && now >= fa && now < fa + fc * 500) on = Math.floor((now - fa) / 250) % 2 === 0;
+    if (cache.flash !== on) { cache.flash = on; elFlash.style.opacity = on ? '1' : '0'; }
+
+    updateDoc();
+    if (classes['doc-on']) {
+      setText(elPipTime, 'pip', d.view === 'clock' ? clk : v.text);
+      setText(elPipTitle, 'pipTitle', d.view === 'clock' ? C.tzLabel(tz) : (v.timer ? v.timer.title : ''));
+    } else {
+      fitTimer(text);
+    }
+    fitMsg();
+  }
+  setInterval(tick, preview ? 100 : 50);
+  window.addEventListener('resize', function () { fitKey = ''; msgFitKey = ''; tick(); });
+
+  // ---------- Layar penuh, kursor, layar tetap menyala ----------
+  if (!preview) {
+    var hint = $('hint'), idleTimer = null, wakeLock = null;
+    setTimeout(function () { hint.className = 'hide'; }, 6000);
+    function wake() {
+      if (!navigator.wakeLock || wakeLock) return;
+      navigator.wakeLock.request('screen').then(function (l) {
+        wakeLock = l;
+        l.addEventListener('release', function () { wakeLock = null; });
+      }, function () {});
+    }
+    document.addEventListener('mousemove', function () {
+      document.body.classList.remove('idle');
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(function () { document.body.classList.add('idle'); }, 2500);
+    });
+    document.addEventListener('click', function () {
+      var el = document.documentElement;
+      var fs = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fs) {
+        var req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) { try { var r = req.call(el); if (r && r.catch) r.catch(function () {}); } catch (e) { /* abaikan */ } }
+      }
+      hint.className = 'hide';
+      wake();
+    });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') wake(); });
+    wake();
+  }
+})();
+</script>
+</body>
+</html>

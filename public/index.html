@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d11">
+<title>Stage Timer</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/css/ui.css">
+<style>
+  body { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 28px 16px; }
+  .home { width: 100%; max-width: 1080px; }
+  .head { text-align: center; margin-bottom: 28px; }
+  .head img { width: 64px; height: 64px; }
+  .head h1 { margin: 12px 0 4px; font-size: 30px; letter-spacing: .08em; }
+  .head p { margin: 0; color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .hcard { display: flex; flex-direction: column; padding: 22px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); text-decoration: none; transition: border-color .15s, transform .15s; }
+  .hcard:hover { border-color: var(--blue); transform: translateY(-2px); }
+  .hcard .ico { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; background: var(--panel2); margin-bottom: 14px; }
+  .hcard .ico .ic { width: 26px; height: 26px; }
+  .hcard h2 { margin: 0 0 6px; font-size: 20px; }
+  .hcard p { margin: 0 0 16px; color: var(--muted); font-size: 14px; flex: 1; }
+  .hcard .go { font-weight: bold; color: #8db8ff; }
+  .qr { width: 150px; height: 150px; margin: 0 auto 10px; border-radius: 10px; overflow: hidden; background: #fff; }
+  .qr svg { display: block; width: 100%; height: 100%; }
+  .url { display: block; text-align: center; margin-bottom: 12px; font-size: 13px; color: #bcd6ff; word-break: break-all; }
+  .foot { margin-top: 24px; text-align: center; color: var(--muted); font-size: 13px; }
+  @media (max-width: 820px) { .cards { grid-template-columns: 1fr; } .qr { display: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18h2"/></symbol>
+</svg>
+<main class="home">
+  <div class="head">
+    <img src="/favicon.svg" alt="">
+    <h1 id="brand">STAGE TIMER</h1>
+    <p>Time keeper &amp; show director — pilih fungsi perangkat ini</p>
+  </div>
+  <div class="cards">
+    <a class="hcard" href="/controller">
+      <span class="ico"><svg class="ic"><use href="#i-settings"/></svg></span>
+      <h2>Controller FOH</h2>
+      <p>Untuk operator time keeper / show director: rundown, mulai &amp; jeda, tambah waktu, pesan ke panggung, dokumen &amp; presentasi.</p>
+      <span class="go">Buka controller →</span>
+    </a>
+    <a class="hcard" href="/display">
+      <span class="ico"><svg class="ic"><use href="#i-monitor"/></svg></span>
+      <h2>Layar Panggung</h2>
+      <p>Buka di TV / monitor panggung, lalu klik sekali untuk layar penuh.</p>
+      <div class="qr" id="qrDisplay"></div>
+      <span class="url" id="urlDisplay"></span>
+      <span class="go">Buka layar →</span>
+    </a>
+    <a class="hcard" href="/hp">
+      <span class="ico"><svg class="ic"><use href="#i-phone"/></svg></span>
+      <h2>Remote HP</h2>
+      <p>Kirim pesan ke panggung &amp; kontrol timer dari HP. Scan QR ini dengan kamera HP:</p>
+      <div class="qr" id="qrHp"></div>
+      <span class="url" id="urlHp"></span>
+      <span class="go">Buka remote →</span>
+    </a>
+  </div>
+  <p class="foot" id="foot">Semua perangkat harus tersambung ke Wi-Fi / LAN yang sama.</p>
+</main>
+<script src="/js/core.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/qr.js"></script>
+<script>
+  fetch('/api/info').then(function (r) { return r.json(); }).then(function (info) {
+    var base = ST.baseUrl(info);
+    [['Display', '/display'], ['Hp', '/hp']].forEach(function (x) {
+      var url = base + x[1];
+      document.getElementById('url' + x[0]).textContent = url;
+      try { document.getElementById('qr' + x[0]).innerHTML = QR.svg(url); } catch (e) { /* abaikan */ }
+    });
+    document.getElementById('foot').innerHTML = 'Semua perangkat harus tersambung ke Wi-Fi / LAN yang sama · QLab (OSC/UDP): <b>' +
+      (info.ips[0] || location.hostname) + '</b> port <b>' + info.oscPort + '</b>';
+  });
+  fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
+    if (s.display && s.display.brand) { document.getElementById('brand').textContent = s.display.brand; document.title = s.display.brand + ' · Stage Timer'; }
+  });
+</script>
+</body>
+</html>

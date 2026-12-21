@@ -1,0 +1,108 @@
+/* Stage Timer — komponen UI bersama (Controller, Remote HP, Beranda). Font: Arial. */
+:root {
+  --bg: #0b0d11; --bg2: #11141a; --panel: #161a21; --panel2: #1d222b; --hover: #252b36;
+  --line: #262c36; --line2: #343c4a;
+  --text: #eef1f5; --muted: #8c96a5; --dim: #5d6676;
+  --blue: #3b82f6; --green: #22c55e; --green-d: #16a34a; --amber: #f5a524; --red: #ef4444; --yellow: #ffc400;
+  --r: 14px; --r-sm: 9px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body, button, input, select, textarea { font-family: Arial, Helvetica, sans-serif; }
+body { font-size: 15px; line-height: 1.4; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+button, input, select, textarea { font-size: inherit; color: inherit; }
+a { color: inherit; }
+[hidden] { display: none !important; }
+
+.ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ic.fill { fill: currentColor; stroke: none; }
+
+/* Tombol */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: var(--r-sm); border: 1px solid var(--line2); background: var(--panel2); color: var(--text); font-weight: bold; cursor: pointer; user-select: none; -webkit-user-select: none; white-space: nowrap; text-decoration: none; transition: background-color .12s, border-color .12s, color .12s, transform .06s; }
+.btn:hover { background: var(--hover); }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: .4; cursor: default; transform: none; }
+.btn.sm { height: 34px; padding: 0 12px; font-size: 13px; }
+.btn.sm .ic { width: 16px; height: 16px; }
+.btn.icon { width: 44px; padding: 0; }
+.btn.sm.icon { width: 34px; }
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+.btn.primary:hover { background: #2f74e6; }
+.btn.go { background: var(--green-d); border-color: var(--green-d); color: #fff; }
+.btn.go:hover { background: #128a3e; }
+.btn.pause { background: var(--amber); border-color: var(--amber); color: #1d1300; }
+.btn.pause:hover { background: #e09516; }
+.btn.danger { color: #ff8a8a; }
+.btn.ghost { background: transparent; border-color: transparent; }
+.btn.ghost:hover { background: var(--panel2); }
+.btn.on { background: #fff; border-color: #fff; color: #000; }
+.btn.on.red { background: var(--red); border-color: var(--red); color: #fff; }
+
+/* Kartu */
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; min-width: 0; }
+.card > h2 { margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); min-height: 34px; }
+.card > h2 .h-actions { display: flex; gap: 6px; text-transform: none; letter-spacing: 0; }
+
+/* Input */
+input[type=text], input[type=password], input[type=time], input[type=number], textarea, select {
+  width: 100%; background: var(--bg2); border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 10px 12px; color: var(--text); outline: none;
+}
+textarea { resize: vertical; }
+input:focus, textarea:focus, select:focus { border-color: var(--blue); }
+.btn:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+input[type=range] { accent-color: var(--blue); }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--blue); margin: 0; }
+.check { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); cursor: pointer; user-select: none; }
+.check:hover { color: var(--text); }
+
+/* Segmented control */
+.seg { display: inline-flex; gap: 3px; padding: 3px; background: var(--bg2); border: 1px solid var(--line2); border-radius: 11px; }
+.seg button { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-weight: bold; cursor: pointer; }
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--panel2); color: var(--text); box-shadow: 0 0 0 1px var(--line2); }
+.seg button .ic { width: 16px; height: 16px; }
+
+/* Warna pesan */
+.colors { display: flex; gap: 8px; }
+.colors button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .15); cursor: pointer; padding: 0; }
+.colors button.on { box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--text); }
+.c-white { background: #fff; } .c-yellow { background: #ffc400; } .c-green { background: #22c55e; } .c-red { background: #ef4444; }
+
+/* Chip pesan cepat */
+.presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line2); background: var(--bg2); color: var(--text); font-weight: bold; font-size: 13px; cursor: pointer; }
+.chip:hover { border-color: var(--muted); }
+.chip.live { background: var(--blue); border-color: var(--blue); color: #fff; }
+
+/* Status koneksi */
+.conn { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 3px rgba(239, 68, 68, .2); flex: none; }
+.dot.ok { background: var(--green); box-shadow: 0 0 0 3px rgba(34, 197, 94, .2); }
+
+/* Warna fase timer untuk tampilan operator */
+.ph-yellow { color: var(--yellow) !important; }
+.ph-red, .ph-over { color: var(--red) !important; }
+
+/* Notifikasi */
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 100; transform: translate(-50%, 20px); max-width: calc(100vw - 32px); padding: 11px 18px; border-radius: 10px; background: #fff; color: #000; font-weight: bold; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast.err { background: var(--red); color: #fff; }
+
+/* Dialog */
+dialog.dlg { width: min(540px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 22px; border: 1px solid var(--line2); border-radius: 16px; background: var(--panel); color: var(--text); box-shadow: 0 30px 80px rgba(0, 0, 0, .6); }
+dialog.dlg.wide { width: min(860px, calc(100vw - 24px)); }
+dialog::backdrop { background: rgba(0, 0, 0, .62); }
+.dlg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.dlg h3 { margin: 0; font-size: 19px; }
+.dlg-foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+.spacer { flex: 1; }
+.fld { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.fld > span { font-size: 13px; font-weight: bold; color: var(--muted); }
+.fld > span em { font-weight: normal; font-style: normal; color: var(--dim); }
+.fld .hint { font-size: 12px; color: var(--dim); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.note { font-size: 13px; color: var(--muted); background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+
+kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; background: var(--panel2); color: var(--text); font-family: Arial, Helvetica, sans-serif; font-size: 11px; text-align: center; }
+code { font-family: Arial, Helvetica, sans-serif; font-weight: bold; font-size: 13px; color: #bcd6ff; background: var(--bg2); border: 1px solid var(--line); padding: 2px 7px; border-radius: 6px; white-space: nowrap; }

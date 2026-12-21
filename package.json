@@ -1,0 +1,14 @@
+{
+  "name": "stage-timer",
+  "version": "1.0.0",
+  "description": "Stage timer web-based untuk time keeper & show director: controller FOH, layar panggung, remote HP, trigger QLab (OSC), dokumen & presentasi.",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED"
+}
