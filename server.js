@@ -20,6 +20,7 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const Core = require('./public/js/core.js');
+const Engine = require('./public/js/engine.js');
 
 const VERSION = '1.0.0';
 const PORT = toInt(process.env.PORT, 3000);
@@ -44,172 +45,19 @@ const IWORK_APP = {
 function toInt(v, d) { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; }
 function detectTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } }
 const uid = () => crypto.randomBytes(5).toString('hex');
-const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
-const str = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').slice(0, max);
-const first = (...vals) => vals.find(v => v !== undefined && v !== null && v !== '');
-const truthy = v => v === true || v === 1 || /^(1|true|on|yes|ya)$/i.test(String(v == null ? '' : v));
-const hasTarget = p => p && (p.id || (p.index !== undefined && p.index !== null && p.index !== ''));
-
-function onOff(v, current) {
-  if (v === undefined || v === null || v === '' || /^toggle$/i.test(String(v))) return !current;
-  if (typeof v === 'boolean') return v;
-  if (typeof v === 'number') return v !== 0;
-  if (/^(1|true|on|yes|ya)$/i.test(String(v))) return true;
-  if (/^(0|false|off|no|tidak)$/i.test(String(v))) return false;
-  return !current;
-}
-
-function isValidTz(tz) {
-  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch (e) { return false; }
-}
+Engine.setUid(uid);
+const { str, hasTarget, normalizeAction, isExternal } = Engine;
 
 // ───────────────────────────── State ─────────────────────────────
 
-const MODES = ['down', 'up', 'tod'];
-const COLORS = ['white', 'yellow', 'green', 'red'];
-const DEFAULT_PRESETS = [
-  'WRAP UP', '5 MENIT LAGI', '1 MENIT LAGI', 'WAKTU HABIS', 'LIHAT KAMERA',
-  'SUARA LEBIH KERAS', 'PELAN-PELAN', 'COMMERCIAL BREAK', 'STANDBY'
-];
-const DEFAULT_DISPLAY = {
-  theme: 'night', brightness: 100, blackout: false, onAir: false, view: 'timer',
-  showClock: true, showTitle: true, showSpeaker: true, showProgress: true, showNext: false,
-  timezone: '', hour12: false, brand: 'MATADOR TV', remoteControl: true,
-  flashAt: 0, flashCount: 0
-};
-
-function cleanTimer(src, base) {
-  const t = Object.assign(
-    { id: uid(), title: 'Segmen baru', speaker: '', mode: 'down', duration: 300, target: '', yellow: 60, red: 15 },
-    base || {}
-  );
-  src = src || {};
-  if (src.title !== undefined) t.title = str(src.title, 80).trim() || 'Tanpa judul';
-  if (src.speaker !== undefined) t.speaker = str(src.speaker, 80).trim();
-  if (MODES.includes(src.mode)) t.mode = src.mode;
-  if (src.duration !== undefined) {
-    const d = Core.parseDuration(src.duration, 's');
-    if (d != null) t.duration = clamp(d, 0, 99 * 3600);
-  }
-  if (src.target !== undefined) {
-    const m = /^(\d{1,2}):(\d{2})/.exec(String(src.target || ''));
-    t.target = m && +m[1] < 24 && +m[2] < 60 ? ('0' + m[1]).slice(-2) + ':' + m[2] : '';
-  }
-  for (const k of ['yellow', 'red']) {
-    if (src[k] !== undefined) {
-      const d = Core.parseDuration(src[k], 's');
-      if (d != null) t[k] = clamp(d, 0, 86400);
-    }
-  }
-  return t;
-}
-
-function cleanPresets(list) {
-  if (!Array.isArray(list)) return DEFAULT_PRESETS.slice();
-  return list.map(x => str(x, 120).trim()).filter(Boolean).slice(0, 40);
-}
-
-const DISPLAY_RULES = {
-  theme: v => (['night', 'day', 'auto'].includes(v) ? v : undefined),
-  brightness: v => { const n = Number(v); return Number.isFinite(n) ? clamp(Math.round(n), 5, 100) : undefined; },
-  view: v => (['timer', 'clock'].includes(v) ? v : undefined),
-  timezone: v => (v === '' || (typeof v === 'string' && isValidTz(v)) ? v : undefined),
-  brand: v => str(v, 40).trim(),
-};
-for (const k of ['blackout', 'onAir', 'showClock', 'showTitle', 'showSpeaker', 'showProgress', 'showNext', 'hour12', 'remoteControl']) {
-  DISPLAY_RULES[k] = v => (typeof v === 'boolean' ? v : undefined);
-}
-function applyDisplay(target, src) {
-  if (!src || typeof src !== 'object') return;
-  for (const k of Object.keys(DISPLAY_RULES)) {
-    if (src[k] === undefined) continue;
-    const v = DISPLAY_RULES[k](src[k]);
-    if (v !== undefined) target[k] = v;
-  }
-}
-
-function defaultState() {
-  const rundown = [
-    cleanTimer({ title: 'Opening', duration: 180 }),
-    cleanTimer({ title: 'Segmen 1', duration: 600 }),
-    cleanTimer({ title: 'Commercial Break', duration: 180, yellow: 30, red: 10 }),
-    cleanTimer({ title: 'Segmen 2', duration: 600 }),
-    cleanTimer({ title: 'Closing', duration: 120 }),
-  ];
-  return {
-    rev: 0,
-    rundown,
-    currentId: rundown[0].id,
-    timer: { running: false, startedAt: 0, elapsed: 0, adjust: 0 },
-    message: { text: '', color: 'white', visible: false, blink: false, from: '', at: 0 },
-    presets: DEFAULT_PRESETS.slice(),
-    display: Object.assign({}, DEFAULT_DISPLAY),
-    docs: [],
-    media: { docId: null, page: 1, visible: false, pip: true },
-    bridge: { enabled: false, roomId: '', apiKey: '', messageId: '' },
-  };
-}
-
 function loadState() {
-  const s = defaultState();
-  let raw;
+  let raw = null;
   try {
     raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
   } catch (e) {
     if (e.code !== 'ENOENT') console.warn('[data] state.json tidak terbaca, memakai data awal:', e.message);
-    return s;
   }
-  if (Array.isArray(raw.rundown)) {
-    s.rundown = raw.rundown.slice(0, 300).map(t =>
-      cleanTimer(t, { id: typeof t.id === 'string' && t.id ? t.id.slice(0, 32) : uid() }));
-  }
-  s.currentId = s.rundown.some(t => t.id === raw.currentId) ? raw.currentId : (s.rundown[0] ? s.rundown[0].id : null);
-  if (raw.timer) {
-    const num = v => (Number.isFinite(+v) ? +v : 0);
-    s.timer = {
-      running: !!raw.timer.running, startedAt: num(raw.timer.startedAt),
-      elapsed: Math.max(0, num(raw.timer.elapsed)), adjust: num(raw.timer.adjust),
-    };
-    if (s.timer.running && !s.timer.startedAt) s.timer.running = false;
-  }
-  if (raw.message) {
-    s.message.text = str(raw.message.text, 300);
-    s.message.color = COLORS.includes(raw.message.color) ? raw.message.color : 'white';
-    s.message.visible = !!raw.message.visible && !!s.message.text;
-    s.message.blink = !!raw.message.blink;
-    s.message.from = str(raw.message.from, 16);
-  }
-  if (raw.presets) s.presets = cleanPresets(raw.presets);
-  if (raw.display) applyDisplay(s.display, raw.display);
-  if (Array.isArray(raw.docs)) {
-    s.docs = raw.docs.filter(d => d && typeof d.id === 'string' && typeof d.src === 'string'
-      && fs.existsSync(path.join(MEDIA_DIR, path.basename(d.src)))).map(d => {
-      const doc = {
-        id: d.id.slice(0, 32), name: str(d.name, 120), kind: d.kind === 'image' ? 'image' : 'pdf',
-        src: path.basename(d.src), file: d.file ? path.basename(String(d.file)) : '',
-        pages: Math.max(0, parseInt(d.pages, 10) || 0), size: +d.size || 0, at: +d.at || 0,
-        status: d.status === 'ready' ? 'ready' : 'error', error: str(d.error, 200),
-      };
-      if (doc.status === 'ready' && (!doc.file || !fs.existsSync(path.join(MEDIA_DIR, doc.file)))) {
-        doc.status = 'error'; doc.error = 'File hilang';
-      }
-      if (d.status === 'converting') doc.error = 'Konversi terputus — upload ulang';
-      return doc;
-    });
-  }
-  if (raw.media) {
-    s.media.docId = s.docs.some(d => d.id === raw.media.docId) ? raw.media.docId : null;
-    s.media.page = Math.max(1, parseInt(raw.media.page, 10) || 1);
-    s.media.visible = !!raw.media.visible && !!s.media.docId;
-    s.media.pip = raw.media.pip !== false;
-  }
-  if (raw.bridge) {
-    s.bridge.enabled = !!raw.bridge.enabled;
-    s.bridge.roomId = str(raw.bridge.roomId, 40);
-    s.bridge.apiKey = str(raw.bridge.apiKey, 200);
-    s.bridge.messageId = str(raw.bridge.messageId, 40);
-  }
-  return s;
+  return Engine.normalize(raw, { docExists: f => fs.existsSync(path.join(MEDIA_DIR, f)) });
 }
 
 const state = loadState();
@@ -229,206 +77,13 @@ function saveNow() {
 }
 function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
 
-// ───────────────────────────── Logika timer ─────────────────────────────
+// ───────────────────────────── Perintah ─────────────────────────────
+// Logika timer, pesan, layar & dokumen ada di public/js/engine.js (dipakai juga oleh mode online).
 
-const now = () => Date.now();
-const cur = () => state.rundown.find(t => t.id === state.currentId) || null;
-const curIndex = () => state.rundown.findIndex(t => t.id === state.currentId);
-const indexOfId = id => state.rundown.findIndex(t => t.id === String(id));
-
-function runStart() {
-  const t = cur();
-  if (!t || t.mode === 'tod') return;
-  if (!state.timer.running) { state.timer.running = true; state.timer.startedAt = now(); }
-}
-function runPause() {
-  const r = state.timer;
-  if (r.running) { r.elapsed += Math.max(0, now() - r.startedAt); r.running = false; r.startedAt = 0; }
-}
-function runReset() { Object.assign(state.timer, { running: false, startedAt: 0, elapsed: 0, adjust: 0 }); }
-
-function selectTimer(p, force) {
-  let t = null;
-  if (p.id) t = state.rundown.find(x => x.id === String(p.id));
-  else if (hasTarget(p)) {
-    const i = parseInt(p.index, 10);
-    if (i >= 1) t = state.rundown[i - 1];
-  }
-  if (!t) throw new Error('Timer tidak ditemukan');
-  if (t.id !== state.currentId || force) { state.currentId = t.id; runReset(); }
-}
-
-function step(dir, p) {
-  const wasRunning = state.timer.running;
-  const i = curIndex();
-  const j = i < 0 ? 0 : i + dir;
-  if (j < 0 || j >= state.rundown.length) throw new Error(dir > 0 ? 'Sudah timer terakhir' : 'Sudah timer pertama');
-  state.currentId = state.rundown[j].id;
-  runReset();
-  // Kalau timer sedang berjalan, timer berikutnya langsung jalan (alur show tidak putus).
-  const auto = p.autostart !== undefined ? truthy(p.autostart) : wasRunning;
-  if (auto) runStart();
-}
-
-let lastAdjustMs = 0;
-function adjust(sign, p) {
-  const v = first(p.seconds, p.time, p.value, p.amount);
-  const d = v === undefined ? 60 : Core.parseDuration(v, 's');
-  if (d == null) throw new Error('Format waktu salah (contoh: 60, 1m, 1:00)');
-  lastAdjustMs = d * 1000;
-  state.timer.adjust += sign * d * 1000;
-}
-
-const ACTIONS = {
-  start(p) { if (hasTarget(p)) selectTimer(p, true); runStart(); },
-  go(p) { if (hasTarget(p)) selectTimer(p, true); runStart(); },
-  pause() { runPause(); },
-  toggle() { if (state.timer.running) runPause(); else runStart(); },
-  reset(p) { runReset(); if (truthy(p.autostart)) runStart(); },
-  next(p) { step(1, p); },
-  prev(p) { step(-1, p); },
-  load(p) { selectTimer(p, truthy(p.reset)); if (truthy(p.autostart)) runStart(); },
-  add(p) { adjust(1, p); },
-  sub(p) { adjust(-1, p); },
-  set(p) {
-    const t = cur();
-    if (!t) throw new Error('Belum ada timer');
-    const d = Core.parseDuration(first(p.time, p.seconds, p.value), 's');
-    if (d == null) throw new Error('Format waktu salah (contoh: 300, 5m, 5:00)');
-    t.duration = clamp(d, 0, 99 * 3600);
-    if (t.mode === 'tod') t.mode = 'down';
-    runReset();
-  },
-
-  message(p, from) {
-    const text = str(first(p.text, p.value, ''), 300).trim();
-    if (text) state.message.text = text;
-    if (!state.message.text) throw new Error('Pesan masih kosong');
-    if (COLORS.includes(p.color)) state.message.color = p.color;
-    if (p.blink !== undefined) state.message.blink = truthy(p.blink);
-    state.message.visible = true;
-    state.message.from = from;
-    state.message.at = now();
-  },
-  message_hide() { state.message.visible = false; },
-  message_toggle(p, from) {
-    if (!state.message.visible && !state.message.text) throw new Error('Pesan masih kosong');
-    state.message.visible = !state.message.visible;
-    if (state.message.visible) { state.message.from = from; state.message.at = now(); }
-  },
-  message_clear() { state.message.visible = false; state.message.text = ''; },
-
-  flash(p) {
-    const c = parseInt(first(p.count, p.value), 10);
-    state.display.flashCount = clamp(Number.isFinite(c) ? c : 5, 1, 30);
-    state.display.flashAt = now();
-  },
-  blackout(p) { state.display.blackout = onOff(first(p.on, p.value), state.display.blackout); },
-  onair(p) { state.display.onAir = onOff(first(p.on, p.value), state.display.onAir); },
-  theme(p) {
-    const map = { siang: 'day', malam: 'night', otomatis: 'auto', light: 'day', dark: 'night' };
-    let v = String(first(p.value, p.theme, 'toggle')).toLowerCase();
-    v = map[v] || v;
-    if (v === 'toggle') v = state.display.theme === 'day' ? 'night' : 'day';
-    if (!['day', 'night', 'auto'].includes(v)) throw new Error('Mode layar: day / night / auto');
-    state.display.theme = v;
-  },
-  brightness(p) {
-    let v = first(p.value, p.brightness);
-    const b = state.display.brightness;
-    if (v === 'up' || v === '+') v = b + 10;
-    else if (v === 'down' || v === '-') v = b - 10;
-    const n = Number(v);
-    if (!Number.isFinite(n)) throw new Error('Kecerahan: angka 5–100');
-    state.display.brightness = clamp(Math.round(n), 5, 100);
-  },
-  view(p) {
-    let v = String(first(p.value, 'toggle')).toLowerCase();
-    if (v === 'jam') v = 'clock';
-    if (v === 'toggle') v = state.display.view === 'clock' ? 'timer' : 'clock';
-    if (!['timer', 'clock'].includes(v)) throw new Error('Tampilan: timer / clock');
-    state.display.view = v;
-  },
-  display(p) { applyDisplay(state.display, p); },
-  presets(p) { state.presets = cleanPresets(p.list); },
-
-  timer_add(p) {
-    const t = cleanTimer(p);
-    const i = p.after ? indexOfId(p.after) : -1;
-    state.rundown.splice(i >= 0 ? i + 1 : state.rundown.length, 0, t);
-    if (!state.currentId) { state.currentId = t.id; runReset(); }
-    return { id: t.id };
-  },
-  timer_update(p) {
-    const i = indexOfId(p.id);
-    if (i < 0) throw new Error('Timer tidak ditemukan');
-    const old = state.rundown[i];
-    const t = cleanTimer(p, old);
-    state.rundown[i] = t;
-    if (t.id === state.currentId && t.mode !== old.mode) runReset();
-  },
-  timer_delete(p) {
-    const i = indexOfId(p.id);
-    if (i < 0) throw new Error('Timer tidak ditemukan');
-    state.rundown.splice(i, 1);
-    if (String(p.id) === state.currentId) {
-      const n = state.rundown[Math.min(i, state.rundown.length - 1)];
-      state.currentId = n ? n.id : null;
-      runReset();
-    }
-  },
-  timer_move(p) {
-    const i = indexOfId(p.id);
-    const j = i + (Number(p.dir) < 0 ? -1 : 1);
-    if (i < 0 || j < 0 || j >= state.rundown.length) return;
-    const tmp = state.rundown[i];
-    state.rundown[i] = state.rundown[j];
-    state.rundown[j] = tmp;
-  },
-
-  // ---- Dokumen & presentasi ----
-  doc_show(p) {
-    const d = findDoc(p);
-    if (d.status !== 'ready') throw new Error(d.status === 'converting' ? 'Dokumen masih dikonversi…' : 'Dokumen gagal diproses');
-    if (state.media.docId !== d.id) { state.media.docId = d.id; state.media.page = 1; }
-    if (first(p.page) !== undefined) setPage(p.page);
-    state.media.visible = true;
-  },
-  doc_select(p) {
-    const d = findDoc(p);
-    if (state.media.docId !== d.id) Object.assign(state.media, { docId: d.id, page: 1, visible: false });
-  },
-  doc_hide() { state.media.visible = false; },
-  doc_toggle() {
-    if (!state.media.docId) throw new Error('Belum ada dokumen dipilih');
-    state.media.visible = !state.media.visible;
-  },
-  doc_next() { requireDoc(); setPage(state.media.page + 1); },
-  doc_prev() { requireDoc(); setPage(state.media.page - 1); },
-  doc_page(p) {
-    requireDoc();
-    const v = first(p.page, p.value);
-    if (v === undefined || !Number.isFinite(parseInt(v, 10))) throw new Error('Nomor halaman tidak valid');
-    setPage(v);
-  },
-  doc_pip(p) { state.media.pip = onOff(first(p.on, p.value), state.media.pip); },
-  doc_meta(p) {
-    const d = state.docs.find(x => x.id === String(p.id));
-    const n = parseInt(p.pages, 10);
-    if (!d || !(n >= 1)) return;
-    d.pages = Math.min(n, 9999);
-    if (state.media.docId === d.id) setPage(state.media.page);
-  },
-  doc_delete(p) {
-    const i = state.docs.findIndex(x => x.id === String(p.id));
-    if (i < 0) throw new Error('Dokumen tidak ditemukan');
-    const d = state.docs.splice(i, 1)[0];
-    for (const f of new Set([d.src, d.file].filter(Boolean))) fs.unlink(path.join(MEDIA_DIR, f), () => {});
-    if (state.media.docId === d.id) Object.assign(state.media, { docId: null, page: 1, visible: false });
-  },
-
-  bridge(p) {
-    const b = state.bridge;
+// Perintah khusus server lokal (integrasi stagetimer.io).
+const SERVER_ACTIONS = {
+  bridge(S, p) {
+    const b = S.bridge;
     if (p.enabled !== undefined) b.enabled = !!p.enabled;
     if (p.roomId !== undefined) { const r = str(p.roomId, 40).trim(); if (r !== b.roomId) b.messageId = ''; b.roomId = r; }
     if (typeof p.apiKey === 'string' && p.apiKey.trim()) b.apiKey = str(p.apiKey, 200).trim();
@@ -438,79 +93,21 @@ const ACTIONS = {
   bridge_test() { bridgeTest(); },
 };
 
-const ALIASES = {
-  stop: 'pause', resume: 'start', play: 'start', previous: 'prev', back: 'prev',
-  startstop: 'toggle', start_stop: 'toggle', start_or_stop: 'toggle', playpause: 'toggle',
-  plus: 'add', add_time: 'add', minus: 'sub', subtract: 'sub', subtract_time: 'sub',
-  select: 'load', cue: 'load', msg: 'message', show: 'message', message_show: 'message',
-  hide: 'message_hide', msg_hide: 'message_hide', message_off: 'message_hide', clear: 'message_clear',
-  on_air: 'onair', bright: 'brightness', mode: 'theme',
-  doc_previous: 'doc_prev', doc_back: 'doc_prev', doc_goto: 'doc_page', doc_off: 'doc_hide',
-  slide_next: 'doc_next', slide_prev: 'doc_prev', slide_previous: 'doc_prev', slide_page: 'doc_page',
-  slide_goto: 'doc_page', slide_show: 'doc_show', slide_hide: 'doc_hide', slide_toggle: 'doc_toggle',
-};
-
-function findDoc(p) {
-  let d = null;
-  if (p.id) d = state.docs.find(x => x.id === String(p.id));
-  else {
-    const i = parseInt(first(p.index, p.value), 10);
-    if (i >= 1) d = state.docs[i - 1];
-    else if (state.media.docId) d = state.docs.find(x => x.id === state.media.docId);
-  }
-  if (!d) throw new Error('Dokumen tidak ditemukan');
-  return d;
-}
-function requireDoc() {
-  if (!state.docs.some(x => x.id === state.media.docId)) throw new Error('Belum ada dokumen dipilih');
-}
-function setPage(v) {
-  const d = state.docs.find(x => x.id === state.media.docId);
-  let n = Math.max(1, parseInt(v, 10) || 1);
-  if (d && d.pages > 0) n = Math.min(n, d.pages);
-  state.media.page = n;
-}
-function normalizeAction(a) {
-  const s = String(a || '').trim().toLowerCase()
-    .replace(/^\/+|\/+$/g, '')
-    .replace(/^(api|stagetimer|st)\//, '')
-    .replace(/^(timer|display|layar)\//, '')
-    .replace(/[/\-\s]+/g, '_');
-  return ALIASES[s] || s;
-}
-
-// Perintah yang boleh dipicu dari luar (QLab/OSC, HTTP GET, Companion, dll)
-const EXTERNAL = new Set([
-  'start', 'go', 'pause', 'toggle', 'reset', 'next', 'prev', 'load', 'add', 'sub', 'set',
-  'message', 'message_hide', 'message_toggle', 'message_clear',
-  'flash', 'blackout', 'onair', 'theme', 'brightness', 'view',
-  'doc_show', 'doc_select', 'doc_hide', 'doc_toggle', 'doc_next', 'doc_prev', 'doc_page', 'doc_pip',
-]);
-const MESSAGE_ACTIONS = new Set(['message', 'message_hide', 'message_toggle', 'message_clear']);
-
 function exec(action, params, from) {
   const p = params && typeof params === 'object' ? params : {};
-  const name = normalizeAction(action);
-  const fn = Object.prototype.hasOwnProperty.call(ACTIONS, name) ? ACTIONS[name] : null;
-  if (!fn) return { ok: false, error: 'Perintah tidak dikenal: ' + action };
-  if (from === 'HP' && !state.display.remoteControl && !MESSAGE_ACTIONS.has(name)) {
-    return { ok: false, error: 'Kontrol timer dari HP sedang dinonaktifkan oleh FOH' };
-  }
-  let data;
-  try {
-    data = fn(p, from);
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-  state.rev++;
+  const r = Engine.exec(state, action, p, from, { now: Date.now(), extra: SERVER_ACTIONS });
+  if (!r.ok) return { ok: false, error: r.error };
   broadcast();
   scheduleSave();
-  if (EXTERNAL.has(name)) {
-    const extra = name === 'message' ? ' "' + state.message.text + '"' : '';
-    console.log(`[${new Date().toLocaleTimeString('id-ID')}] ${from.padEnd(4)} → ${name}${extra}`);
-    bridgeForward(name, p);
+  for (const d of r.removedDocs) {
+    for (const f of new Set([d.src, d.file].filter(Boolean))) fs.unlink(path.join(MEDIA_DIR, path.basename(f)), () => {});
   }
-  return data ? { ok: true, data } : { ok: true };
+  if (isExternal(r.name)) {
+    const extra = r.name === 'message' ? ' "' + state.message.text + '"' : '';
+    console.log(`[${new Date().toLocaleTimeString('id-ID')}] ${from.padEnd(4)} → ${r.name}${extra}`);
+    bridgeForward(r.name, p, r.adjustMs);
+  }
+  return r.data ? { ok: true, data: r.data } : { ok: true };
 }
 
 // ───────────────────────────── Real-time (SSE) ─────────────────────────────
@@ -633,9 +230,9 @@ async function stShowMessage(text, color) {
   await stCall('show_message', msgRef());
 }
 
-function bridgeForward(action, p) {
+function bridgeForward(action, p, adjustMs) {
   if (!bridgeReady()) return;
-  const idx = String(curIndex() + 1);
+  const idx = String(Engine.curIndex(state) + 1);
   const running = state.timer.running;
   const m = state.message;
   const calls = [];
@@ -649,8 +246,8 @@ function bridgeForward(action, p) {
       if (running) calls.push(['start']);
       break;
     case 'set': calls.push(['reset']); break;
-    case 'add': calls.push(['add_time', { milliseconds: String(lastAdjustMs) }]); break;
-    case 'sub': calls.push(['subtract_time', { milliseconds: String(lastAdjustMs) }]); break;
+    case 'add': calls.push(['add_time', { milliseconds: String(adjustMs) }]); break;
+    case 'sub': calls.push(['subtract_time', { milliseconds: String(adjustMs) }]); break;
     case 'message': return bridgeRun('pesan', () => stShowMessage(m.text, m.color));
     case 'message_toggle':
       if (m.visible) return bridgeRun('pesan', () => stShowMessage(m.text, m.color));
@@ -755,7 +352,7 @@ function startOsc() {
     }
     for (const { address, args } of msgs) {
       const action = normalizeAction(address);
-      if (!EXTERNAL.has(action)) { console.warn(`[OSC] alamat tidak dikenal: ${address}`); continue; }
+      if (!isExternal(action)) { console.warn(`[OSC] alamat tidak dikenal: ${address}`); continue; }
       const p = {};
       (POSITIONAL[action] || []).forEach((n, i) => { if (args[i] !== undefined && args[i] !== null) p[n] = args[i]; });
       const r = exec(action, p, 'OSC');
@@ -889,7 +486,7 @@ async function handleApi(req, res, u, pathname) {
   // Jalan pintas untuk QLab Script Cue, Bitfocus Companion, Stream Deck, dsb:
   //   GET /api/start   /api/message?text=WRAP%20UP&color=red   /api/message/hide
   const action = normalizeAction(sub);
-  if (!EXTERNAL.has(action)) return sendJson(res, 404, { ok: false, error: 'Perintah tidak dikenal: ' + sub });
+  if (!isExternal(action)) return sendJson(res, 404, { ok: false, error: 'Perintah tidak dikenal: ' + sub });
   if (req.method === 'POST' && /json/.test(req.headers['content-type'] || '')) {
     try { Object.assign(q, JSON.parse((await readBody(req)) || '{}')); } catch (e) { /* abaikan */ }
   }
@@ -1056,6 +653,8 @@ const server = http.createServer((req, res) => {
   }
   if (pathname === '/events') return handleSse(req, res, u);
   if (pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
+  // Browser mengecek alamat ini untuk memilih mode; jawaban tanpa projectId = mode lokal.
+  if (pathname === '/__/firebase/init.json') return sendJson(res, 200, { local: true });
   if (pathname.startsWith('/media/')) return serveMedia(req, res, pathname);
   if (pathname.startsWith('/api/')) {
     handleApi(req, res, u, pathname).catch(e => sendJson(res, 500, { ok: false, error: e.message }));

@@ -1,13 +1,18 @@
 /*!
- * Stage Timer — koneksi browser ke server.
- *  - Menerima state real-time lewat Server-Sent Events (auto-reconnect)
- *  - Menyamakan jam perangkat dengan jam server (semua layar detiknya sama)
- *  - Mengirim perintah ke server
+ * Stage Timer — koneksi browser.
+ *
+ * Dua mode, dipilih otomatis:
+ *  - LOKAL  : dibuka dari server di laptop FOH (node server.js). State lewat Server-Sent Events,
+ *             perintah lewat HTTP, jam disamakan ke jam server.
+ *  - ONLINE : dibuka dari Firebase Hosting. State tersimpan di Firebase Realtime Database dalam
+ *             sebuah "ruang". Link layar hanya bisa melihat; link controller/HP memuat kunci kontrol.
  */
 (function () {
   'use strict';
 
-  var ST = window.ST = { state: null, offset: 0, connected: false, from: 'FOH' };
+  var FB_VERSION = '13.5.1';
+  var E = window.STEngine;
+  var ST = window.ST = { state: null, offset: 0, connected: false, from: 'FOH', mode: null, room: { id: '', key: '' } };
   var listeners = [];
   var statusListeners = [];
   var synced = false;
@@ -23,8 +28,171 @@
     ST.connected = c;
     for (var i = 0; i < statusListeners.length; i++) statusListeners[i](c);
   }
+  function emit(s) {
+    ST.state = s;
+    for (var i = 0; i < listeners.length; i++) {
+      try { listeners[i](s); } catch (err) { if (window.console) console.error(err); }
+    }
+  }
+  function ls(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* abaikan */ } }
+  function localTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } }
+  function clean(v) { return v === undefined ? null : JSON.parse(JSON.stringify(v)); }
 
-  // ---------- Sinkron jam (gaya NTP: ambil sampel dengan jeda pulang-pergi terkecil) ----------
+  // ═════════════════════════ Deteksi mode ═════════════════════════
+  // Firebase Hosting menyediakan /__/firebase/init.json; server lokal tidak.
+  var db = null;
+  ST.ready = fetch('/__/firebase/init.json', { cache: 'no-store' })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .catch(function () { return null; })
+    .then(function (cfg) {
+      if (!cfg || !cfg.projectId) { ST.mode = 'local'; return 'local'; }
+      ST.mode = 'cloud';
+      readRoom();
+      return cloudInit(cfg).then(function () { return 'cloud'; }, function (e) {
+        ST.cloudError = e.message;
+        ST.toast('Gagal memuat Firebase — cek koneksi internet', 'err');
+        return 'cloud';
+      });
+    });
+
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = function () { reject(new Error('Gagal memuat ' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  function cloudInit(cfg) {
+    var base = '/__/firebase/' + FB_VERSION + '/';
+    return loadScript(base + 'firebase-app-compat.js')
+      .then(function () { return loadScript(base + 'firebase-database-compat.js'); })
+      .then(function () {
+        if (!cfg.databaseURL) cfg.databaseURL = 'https://' + cfg.projectId + '-default-rtdb.asia-southeast1.firebasedatabase.app';
+        ST.databaseURL = cfg.databaseURL;
+        var app = window.firebase.apps.length ? window.firebase.app() : window.firebase.initializeApp(cfg);
+        db = app.database();
+      });
+  }
+
+  // ═════════════════════════ Ruang (mode online) ═════════════════════════
+  var RX_ROOM = /^[a-z0-9]{8,32}$/;
+  var RX_KEY = /^[a-z0-9]{16,64}$/;
+  function parseQs(s) {
+    var o = {};
+    String(s || '').replace(/^[#?]/, '').split('&').forEach(function (kv) {
+      if (!kv) return;
+      var i = kv.indexOf('=');
+      try { o[decodeURIComponent(i < 0 ? kv : kv.slice(0, i))] = i < 0 ? '' : decodeURIComponent(kv.slice(i + 1)); } catch (e) { /* abaikan */ }
+    });
+    return o;
+  }
+  function readRoom() {
+    var h = parseQs(location.hash), q = parseQs(location.search);
+    var r = String(h.r || q.r || '').toLowerCase();
+    var k = String(h.k || q.k || '').toLowerCase();
+    var sr = ls('st_room'), sk = ls('st_key');
+    if (!RX_ROOM.test(r)) { r = ''; k = ''; }
+    if (!r) { r = RX_ROOM.test(sr) ? sr : ''; k = r ? sk : ''; }
+    else if (!k && r === sr) k = sk;
+    ST.room = { id: r, key: RX_KEY.test(k) ? k : '' };
+    ST.viewOnly = !ST.room.key;
+  }
+  /** Simpan ruang di perangkat ini (controller/HP), supaya halaman bisa dibuka ulang tanpa link. */
+  ST.rememberRoom = function () {
+    if (ST.room.id && ST.room.key) { lsSet('st_room', ST.room.id); lsSet('st_key', ST.room.key); }
+  };
+  ST.forgetRoom = function () { lsSet('st_room', ''); lsSet('st_key', ''); };
+
+  /** Link ke halaman lain. withKey = sertakan kunci kontrol (controller & HP). */
+  ST.link = function (page, withKey, query) {
+    if (ST.mode !== 'cloud') return page + (query || '');
+    var h = '#r=' + ST.room.id + (withKey && ST.room.key ? '&k=' + ST.room.key : '');
+    return location.origin + page + (query || '') + h;
+  };
+  function keepRoomInUrl(withKey) {
+    if (parseQs(location.hash).r || !ST.room.id || !window.history || !history.replaceState) return;
+    var h = '#r=' + ST.room.id + (withKey && ST.room.key ? '&k=' + ST.room.key : '');
+    try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { /* abaikan */ }
+  }
+
+  var ALPHA = 'abcdefghijkmnpqrstuvwxyz23456789';
+  function randomId(n) {
+    var a = new Uint8Array(n), s = '';
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    for (var i = 0; i < n; i++) s += ALPHA.charAt(a[i] % ALPHA.length);
+    return s;
+  }
+  function proof() {
+    return { k: ST.room.key, t: window.firebase.database.ServerValue.TIMESTAMP };
+  }
+
+  /** Buat ruang show baru (mode online). */
+  ST.createRoom = function () {
+    return ST.ready.then(function () {
+      if (!db) throw new Error(ST.cloudError || 'Firebase belum siap');
+      var id = randomId(12), key = randomId(24);
+      var S = E.defaultState();
+      S.display.timezone = localTz(); // jam mengikuti lokasi pembuat ruang (bisa diubah di Pengaturan)
+      var upd = {};
+      upd['keys/' + id] = key;
+      upd['proof/' + id] = { k: key, t: window.firebase.database.ServerValue.TIMESTAMP };
+      upd['rooms/' + id + '/s'] = clean(S);
+      return db.ref().update(upd).then(function () {
+        ST.room = { id: id, key: key };
+        ST.viewOnly = false;
+        ST.rememberRoom();
+        return ST.room;
+      });
+    });
+  };
+
+  /** Cek ruang masih ada. Hasil: pengaturan layar ruang, atau null. */
+  ST.peekRoom = function () {
+    return ST.ready.then(function () {
+      if (!db || !ST.room.id) return null;
+      return db.ref('rooms/' + ST.room.id + '/s/display').once('value').then(function (s) { return s.val(); }, function () { return null; });
+    });
+  };
+
+  /** Pesan penuh layar (mis. layar dibuka tanpa link ruang). */
+  ST.block = function (title, text) {
+    function show() {
+      var el = document.getElementById('st-block');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'st-block';
+        el.setAttribute('style', 'position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;background:#0b0d11;color:#e8ecf3;font-family:Arial,Helvetica,sans-serif;text-align:center');
+        document.body.appendChild(el);
+      }
+      el.innerHTML = '';
+      var h = document.createElement('div');
+      h.setAttribute('style', 'font-size:28px;font-weight:bold');
+      h.textContent = title;
+      var p = document.createElement('div');
+      p.setAttribute('style', 'font-size:17px;color:#9aa4b5;max-width:640px;line-height:1.5');
+      p.textContent = text;
+      var a = document.createElement('a');
+      a.href = '/';
+      a.textContent = 'Ke halaman awal';
+      a.setAttribute('style', 'color:#8db8ff;font-size:16px');
+      el.appendChild(h); el.appendChild(p); el.appendChild(a);
+    }
+    if (document.body) show(); else document.addEventListener('DOMContentLoaded', show);
+  };
+
+  // ═════════════════════════ Koneksi ═════════════════════════
+  ST.connect = function (role) {
+    ST.role = role || 'other';
+    ST.ready.then(function (mode) {
+      if (mode === 'cloud') connectCloud(ST.role);
+      else connectLocal(ST.role);
+    });
+  };
+
+  // ---------- Lokal: sinkron jam gaya NTP (ambil sampel dengan jeda pulang-pergi terkecil) ----------
   function syncTime() {
     var results = [];
     var n = 0;
@@ -48,25 +216,21 @@
     one();
   }
 
-  // ---------- Koneksi real-time ----------
-  ST.connect = function (role) {
+  function connectLocal(role) {
     var es = null;
     var lastSeen = Date.now();
 
     function open() {
       if (es) { try { es.close(); } catch (e) { /* abaikan */ } }
-      es = new EventSource('/events?role=' + encodeURIComponent(role || 'other'));
+      es = new EventSource('/events?role=' + encodeURIComponent(role));
       es.onopen = function () { lastSeen = Date.now(); setConnected(true); syncTime(); };
       es.onmessage = function (e) {
         lastSeen = Date.now();
         var s;
         try { s = JSON.parse(e.data); } catch (err) { return; }
         if (!synced && s.serverNow) ST.offset = s.serverNow - Date.now();
-        ST.state = s;
         setConnected(true);
-        for (var i = 0; i < listeners.length; i++) {
-          try { listeners[i](s); } catch (err) { if (window.console) console.error(err); }
-        }
+        emit(s);
       };
       es.addEventListener('ping', function () { lastSeen = Date.now(); });
       es.onerror = function () { setConnected(false); };
@@ -78,11 +242,105 @@
     setInterval(function () {
       if (!es || es.readyState === 2 || Date.now() - lastSeen > 25000) { setConnected(false); open(); }
     }, 5000);
-  };
+  }
 
-  // ---------- Kirim perintah ----------
-  function getPin() { try { return localStorage.getItem('st_pin') || ''; } catch (e) { return ''; } }
-  function setPin(p) { try { localStorage.setItem('st_pin', p); } catch (e) { /* abaikan */ } }
+  // ---------- Online: Firebase Realtime Database ----------
+  var raw = null;          // state ruang (sudah dirapikan)
+  var fbOnline = false;
+  var counts = { display: 0, controller: 0, remote: 0 };
+
+  function cloudState() {
+    var s = {};
+    for (var k in raw) if (Object.prototype.hasOwnProperty.call(raw, k)) s[k] = raw[k];
+    s.serverTz = (raw.display && raw.display.timezone) || localTz();
+    s.serverNow = ST.now();
+    s.clients = { display: counts.display, controller: counts.controller, remote: counts.remote };
+    s.pin = false;
+    s.cloud = true;
+    s.version = 'online';
+    s.bridge = { enabled: false, roomId: '', apiKeySet: false, status: 'off', statusText: '', statusAt: 0 };
+    return s;
+  }
+
+  function connectCloud(role) {
+    if (!db) { setConnected(false); return; }
+    var R = ST.room.id;
+    if (!R) {
+      if (role === 'controller' || role === 'home') return; // halaman tsb. menangani sendiri
+      ST.block('Belum terhubung ke ruang show',
+        role === 'remote'
+          ? 'Scan QR "Remote HP" dari controller FOH (tombol Hubungkan HP) untuk membuka remote.'
+          : 'Buka link "Layar panggung" dari controller FOH (tombol Hubungkan HP), atau scan QR-nya.');
+      return;
+    }
+    keepRoomInUrl(role === 'controller' || role === 'remote');
+    if ((role === 'controller' || role === 'remote') && ST.room.key) ST.rememberRoom();
+
+    db.ref('.info/serverTimeOffset').on('value', function (snap) { ST.offset = +snap.val() || 0; });
+
+    var presence = role === 'preview' || role === 'home' ? null : db.ref('rooms/' + R + '/p').push();
+    db.ref('.info/connected').on('value', function (snap) {
+      var on = fbOnline = !!snap.val();
+      setConnected(on && !!raw);
+      if (on && presence) {
+        presence.onDisconnect().remove();
+        presence.set(role === 'controller' || role === 'remote' || role === 'display' ? role : 'other');
+      }
+    });
+    db.ref('rooms/' + R + '/p').on('value', function (snap) {
+      var v = snap.val() || {};
+      counts = { display: 0, controller: 0, remote: 0 };
+      for (var k in v) if (counts[v[k]] !== undefined) counts[v[k]]++;
+      if (raw) emit(cloudState());
+    });
+
+    var missingTimer = null;
+    db.ref('rooms/' + R + '/s').on('value', function (snap) {
+      var v = snap.val();
+      if (!v) {
+        // Bisa terjadi sesaat saat cache kosong; pastikan dulu sebelum menyatakan ruang tidak ada.
+        clearTimeout(missingTimer);
+        missingTimer = setTimeout(function () {
+          if (raw) return;
+          if (ls('st_room') === R) ST.forgetRoom();
+          ST.block('Ruang show tidak ditemukan', 'Link ini sudah tidak berlaku. Minta link terbaru dari controller FOH.');
+        }, 4000);
+        return;
+      }
+      raw = E.normalize(v, { cloud: true });
+      setConnected(fbOnline);
+      emit(cloudState());
+    }, function (err) {
+      ST.block('Tidak bisa membuka ruang', (err && err.message) || 'Akses ditolak');
+    });
+
+    if (role === 'controller' && ST.room.key) listenCommands(R, ST.room.key);
+  }
+
+  // Perintah dari QLab / Companion lewat REST (mode online) — dijalankan oleh controller yang terbuka.
+  function listenCommands(R, K) {
+    db.ref('cmd/' + R + '/' + K).on('child_added', function (snap) {
+      var claimed = null;
+      snap.ref.transaction(function (cur) {
+        if (cur === null) return; // sudah diambil controller lain
+        claimed = cur;
+        return null;
+      }, function (err, committed) {
+        if (err || !committed || !claimed) return;
+        if (!(ST.now() - (+claimed.t || 0) < 20000)) return; // perintah basi (controller sempat tertutup)
+        var name = E.normalizeAction(claimed.a || claimed.action);
+        if (!E.isExternal(name)) return;
+        var src = claimed.p && typeof claimed.p === 'object' ? claimed.p : claimed;
+        var p = {};
+        for (var k in src) if (k !== 'a' && k !== 'action' && k !== 't' && k !== 'p') p[k] = src[k];
+        cloudExec(name, p, 'QLab', true);
+      }, false);
+    });
+  }
+
+  // ═════════════════════════ Kirim perintah ═════════════════════════
+  function getPin() { return ls('st_pin'); }
+  function setPin(p) { lsSet('st_pin', p); }
 
   function post(action, params, retried, silent) {
     var headers = { 'Content-Type': 'application/json' };
@@ -107,8 +365,43 @@
     });
   }
 
+  function fail(msg, silent) {
+    if (!silent) ST.toast(msg, 'err');
+    return Promise.resolve({ ok: false, error: msg });
+  }
+
+  // Jalankan perintah di browser, lalu tulis bagian state yang berubah ke database.
+  function cloudExec(action, params, from, silent) {
+    if (!db || !ST.room.id) return fail('Belum terhubung ke ruang show', silent);
+    if (!ST.room.key) return fail('Link ini hanya untuk melihat. Minta link controller / HP dari FOH.', silent);
+    if (!raw) return fail('Belum terhubung — tunggu sebentar', silent);
+    var S = clean(raw);
+    var r = E.exec(S, action, params || {}, from, { now: ST.now(), cloud: true });
+    if (!r.ok) return fail(r.error, silent);
+
+    var R = ST.room.id, base = 'rooms/' + R + '/s/', upd = {}, k;
+    for (k in S) if (JSON.stringify(S[k]) !== JSON.stringify(raw[k])) upd[base + k] = clean(S[k]);
+    for (k in raw) if (!(k in S)) upd[base + k] = null;
+    r.removedDocs.forEach(function (d) { upd['rooms/' + R + '/f/' + (d.file || d.id)] = null; });
+    upd['proof/' + R] = proof();
+
+    var result = r.data ? { ok: true, data: r.data } : { ok: true };
+    var write = db.ref().update(upd).then(function () { return result; }, function (e) {
+      var denied = /permission/i.test(String(e && (e.code || e.message)));
+      return fail(denied ? 'Ditolak database — kunci kontrol tidak cocok. Buka ulang link controller.' : 'Gagal menyimpan: ' + ((e && e.message) || e), silent);
+    });
+    // Saat offline, perubahan sudah tampil lokal & dikirim begitu online lagi — jangan tahan UI.
+    var soon = new Promise(function (resolve) { setTimeout(function () { resolve(result); }, 1500); });
+    return Promise.race([write, soon]);
+  }
+
   /** Kirim perintah. opts.silent = tanpa notifikasi & tanpa minta PIN. */
-  ST.send = function (action, params, opts) { return post(action, params, false, !!(opts && opts.silent)); };
+  ST.send = function (action, params, opts) {
+    var silent = !!(opts && opts.silent);
+    return ST.ready.then(function (mode) {
+      return mode === 'cloud' ? cloudExec(action, params, ST.from, silent) : post(action, params, false, silent);
+    });
+  };
   ST.pinHeader = function () { var p = getPin(); return p ? { 'X-Pin': p } : {}; };
   ST.askPin = function () {
     var p = window.prompt('Masukkan PIN Stage Timer:');
@@ -116,7 +409,94 @@
     return false;
   };
 
-  // ---------- Notifikasi kecil ----------
+  // ═════════════════════════ Dokumen (mode online) ═════════════════════════
+  // File disimpan di Realtime Database sebagai potongan base64 (paket gratis Firebase).
+  var CLOUD_MAX = 25 * 1024 * 1024;
+  var CHUNK = 600 * 1024;
+  var CLOUD_TYPES = {
+    pdf: ['pdf', 'application/pdf'], jpg: ['image', 'image/jpeg'], jpeg: ['image', 'image/jpeg'],
+    png: ['image', 'image/png'], webp: ['image', 'image/webp'], gif: ['image', 'image/gif']
+  };
+  var OFFICE = ['ppt', 'pptx', 'pps', 'ppsx', 'key', 'odp', 'doc', 'docx', 'rtf', 'odt', 'pages', 'xls', 'xlsx', 'ods', 'numbers'];
+  ST.cloudMaxMb = CLOUD_MAX / 1048576;
+
+  function toB64(u8) {
+    var s = '', step = 0x8000;
+    for (var i = 0; i < u8.length; i += step) s += String.fromCharCode.apply(null, u8.subarray(i, i + step));
+    return btoa(s);
+  }
+  function fromB64(b) {
+    var s = atob(b), u8 = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
+    return u8;
+  }
+  function readFile(file) {
+    if (file.arrayBuffer) return file.arrayBuffer();
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () { resolve(fr.result); };
+      fr.onerror = function () { reject(fr.error || new Error('File tidak terbaca')); };
+      fr.readAsArrayBuffer(file);
+    });
+  }
+
+  /** Upload ke ruang online. onProgress(0..1). Hasil: { ok, error? } */
+  ST.uploadCloud = function (file, onProgress) {
+    var ext = String(file.name.split('.').pop() || '').toLowerCase();
+    var t = CLOUD_TYPES[ext];
+    if (!t) {
+      return Promise.resolve({ ok: false, error: OFFICE.indexOf(ext) >= 0
+        ? file.name + ': versi online belum bisa membuka file Office. Simpan sebagai PDF dulu (File → Save As / Export → PDF), lalu upload PDF-nya.'
+        : file.name + ': format belum didukung. Pakai PDF atau gambar (JPG/PNG).' });
+    }
+    if (file.size > CLOUD_MAX) return Promise.resolve({ ok: false, error: file.name + ' terlalu besar untuk versi online (maks ' + ST.cloudMaxMb + ' MB). Perkecil PDF-nya, atau pakai server lokal.' });
+    if (!file.size) return Promise.resolve({ ok: false, error: 'File kosong' });
+    if (!db || !ST.room.key) return Promise.resolve({ ok: false, error: 'Tidak punya akses kontrol' });
+    var R = ST.room.id;
+    var id = E.uid() + E.uid();
+    return readFile(file).then(function (buf) {
+      var bytes = new Uint8Array(buf);
+      var n = Math.ceil(bytes.length / CHUNK), i = 0;
+      function next() {
+        if (i >= n) return Promise.resolve();
+        var upd = {};
+        upd['rooms/' + R + '/f/' + id + '/' + i] = toB64(bytes.subarray(i * CHUNK, (i + 1) * CHUNK));
+        upd['proof/' + R] = proof();
+        return db.ref().update(upd).then(function () { i++; if (onProgress) onProgress(i / n); return next(); });
+      }
+      return next().then(function () {
+        return cloudExec('doc_add', { id: id, name: file.name, kind: t[0], mime: file.type || t[1], size: file.size, chunks: n }, ST.from, true);
+      });
+    }).then(function (r) {
+      if (r && r.ok) return { ok: true, id: id };
+      throw new Error((r && r.error) || 'gagal mendaftarkan dokumen');
+    }).catch(function (e) {
+      var upd = {};
+      upd['rooms/' + R + '/f/' + id] = null;
+      upd['proof/' + R] = proof();
+      db.ref().update(upd).catch(function () { /* abaikan */ });
+      return { ok: false, error: 'Upload gagal: ' + ((e && e.message) || e) };
+    });
+  };
+
+  var urlCache = {};
+  /** URL file dokumen untuk ditampilkan (Promise). */
+  ST.docUrl = function (doc) {
+    if (ST.mode !== 'cloud') return Promise.resolve('/media/' + encodeURIComponent(doc.file));
+    if (urlCache[doc.id]) return urlCache[doc.id];
+    var p = db.ref('rooms/' + ST.room.id + '/f/' + (doc.file || doc.id)).once('value').then(function (snap) {
+      var parts = E.toArray(snap.val()) || [];
+      if (!parts.length || (doc.chunks && parts.length !== doc.chunks)) throw new Error('File belum lengkap atau sudah dihapus');
+      var bins = parts.map(fromB64);
+      var type = doc.mime || (doc.kind === 'pdf' ? 'application/pdf' : 'image/jpeg');
+      return URL.createObjectURL(new Blob(bins, { type: type }));
+    });
+    urlCache[doc.id] = p;
+    p.then(null, function () { delete urlCache[doc.id]; });
+    return p;
+  };
+
+  // ═════════════════════════ Notifikasi kecil ═════════════════════════
   var toastEl = null;
   var toastTimer = null;
   ST.toast = function (msg, kind) {
@@ -130,7 +510,7 @@
     toastEl.textContent = msg;
     toastEl.className = 'toast show' + (kind === 'err' ? ' err' : '');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toastEl.className = 'toast' + (kind === 'err' ? ' err' : ''); }, 2600);
+    toastTimer = setTimeout(function () { toastEl.className = 'toast' + (kind === 'err' ? ' err' : ''); }, kind === 'err' ? 4200 : 2600);
   };
 
   // ---------- Salin teks (juga jalan di http non-localhost) ----------
@@ -151,7 +531,7 @@
     } else fallback();
   };
 
-  // ---------- Alamat dasar untuk perangkat lain ----------
+  // ---------- Alamat dasar untuk perangkat lain (mode lokal) ----------
   ST.baseUrl = function (info, ip) {
     var h = location.hostname;
     var local = h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';

@@ -1,0 +1,542 @@
+/*!
+ * Stage Timer — logika perintah (dipakai bersama oleh server lokal & mode online).
+ * Semua fungsi bekerja pada objek state yang diberikan, tanpa I/O.
+ * ES5 supaya juga jalan di browser lama.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./core.js'));
+  else root.STEngine = factory(root.STCore);
+})(typeof self !== 'undefined' ? self : this, function (Core) {
+  'use strict';
+
+  var MODES = ['down', 'up', 'tod'];
+  var COLORS = ['white', 'yellow', 'green', 'red'];
+  var DEFAULT_PRESETS = [
+    'WRAP UP', '5 MENIT LAGI', '1 MENIT LAGI', 'WAKTU HABIS', 'LIHAT KAMERA',
+    'SUARA LEBIH KERAS', 'PELAN-PELAN', 'COMMERCIAL BREAK', 'STANDBY'
+  ];
+  var DEFAULT_DISPLAY = {
+    theme: 'night', brightness: 100, blackout: false, onAir: false, view: 'timer',
+    showClock: true, showTitle: true, showSpeaker: true, showProgress: true, showNext: false,
+    timezone: '', hour12: false, brand: 'MATADOR TV', remoteControl: true,
+    flashAt: 0, flashCount: 0
+  };
+
+  // ───────── Bantuan ─────────
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function inList(list, v) { return list.indexOf(v) >= 0; }
+  function assign(t) {
+    for (var i = 1; i < arguments.length; i++) {
+      var s = arguments[i];
+      if (s) for (var k in s) if (has(s, k)) t[k] = s[k];
+    }
+    return t;
+  }
+  function clamp(n, a, b) { return Math.min(b, Math.max(a, n)); }
+  function num(v) { var n = +v; return isFinite(n) ? n : 0; }
+  function str(v, max) {
+    return String(v == null ? '' : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').slice(0, max);
+  }
+  function first() {
+    for (var i = 0; i < arguments.length; i++) {
+      var v = arguments[i];
+      if (v !== undefined && v !== null && v !== '') return v;
+    }
+    return undefined;
+  }
+  function truthy(v) { return v === true || v === 1 || /^(1|true|on|yes|ya)$/i.test(String(v == null ? '' : v)); }
+  function hasTarget(p) { return !!(p && (p.id || (p.index !== undefined && p.index !== null && p.index !== ''))); }
+  function onOff(v, current) {
+    if (v === undefined || v === null || v === '' || /^toggle$/i.test(String(v))) return !current;
+    if (typeof v === 'boolean') return v;
+    if (typeof v === 'number') return v !== 0;
+    if (/^(1|true|on|yes|ya)$/i.test(String(v))) return true;
+    if (/^(0|false|off|no|tidak)$/i.test(String(v))) return false;
+    return !current;
+  }
+  function isValidTz(tz) {
+    try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch (e) { return false; }
+  }
+  function baseName(s) { return String(s == null ? '' : s).split(/[\\/]/).pop(); }
+  // Realtime Database bisa mengembalikan array sebagai objek {0:…,1:…} dan membuang array kosong.
+  function toArray(v) {
+    var out = [], i;
+    if (Array.isArray(v)) { for (i = 0; i < v.length; i++) if (v[i] != null) out.push(v[i]); return out; }
+    if (v && typeof v === 'object') {
+      var keys = Object.keys(v).filter(function (k) { return /^\d+$/.test(k); }).sort(function (a, b) { return a - b; });
+      for (i = 0; i < keys.length; i++) if (v[keys[i]] != null) out.push(v[keys[i]]);
+      return out;
+    }
+    return null;
+  }
+
+  var uidFn = function () {
+    var c = typeof crypto !== 'undefined' ? crypto : null;
+    var s = '';
+    if (c && c.getRandomValues) {
+      var a = new Uint8Array(5);
+      c.getRandomValues(a);
+      for (var i = 0; i < a.length; i++) s += ('0' + a[i].toString(16)).slice(-2);
+      return s;
+    }
+    while (s.length < 10) s += Math.floor(Math.random() * 16).toString(16);
+    return s;
+  };
+  function uid() { return uidFn(); }
+
+  // ───────── Data ─────────
+  function cleanTimer(src, base) {
+    var t = assign({ id: uid(), title: 'Segmen baru', speaker: '', mode: 'down', duration: 300, target: '', yellow: 60, red: 15 }, base || {});
+    src = src || {};
+    if (src.title !== undefined) t.title = str(src.title, 80).trim() || 'Tanpa judul';
+    if (src.speaker !== undefined) t.speaker = str(src.speaker, 80).trim();
+    if (inList(MODES, src.mode)) t.mode = src.mode;
+    if (src.duration !== undefined) {
+      var d = Core.parseDuration(src.duration, 's');
+      if (d != null) t.duration = clamp(d, 0, 99 * 3600);
+    }
+    if (src.target !== undefined) {
+      var m = /^(\d{1,2}):(\d{2})/.exec(String(src.target || ''));
+      t.target = m && +m[1] < 24 && +m[2] < 60 ? ('0' + m[1]).slice(-2) + ':' + m[2] : '';
+    }
+    ['yellow', 'red'].forEach(function (k) {
+      if (src[k] !== undefined) {
+        var v = Core.parseDuration(src[k], 's');
+        if (v != null) t[k] = clamp(v, 0, 86400);
+      }
+    });
+    return t;
+  }
+
+  function cleanPresets(list) {
+    var arr = toArray(list);
+    if (!arr) return DEFAULT_PRESETS.slice();
+    return arr.map(function (x) { return str(x, 120).trim(); }).filter(Boolean).slice(0, 40);
+  }
+
+  var DISPLAY_RULES = {
+    theme: function (v) { return inList(['night', 'day', 'auto'], v) ? v : undefined; },
+    brightness: function (v) { var n = Number(v); return isFinite(n) && v !== '' && v !== null ? clamp(Math.round(n), 5, 100) : undefined; },
+    view: function (v) { return inList(['timer', 'clock'], v) ? v : undefined; },
+    timezone: function (v) { return v === '' || (typeof v === 'string' && isValidTz(v)) ? v : undefined; },
+    brand: function (v) { return str(v, 40).trim(); }
+  };
+  ['blackout', 'onAir', 'showClock', 'showTitle', 'showSpeaker', 'showProgress', 'showNext', 'hour12', 'remoteControl'].forEach(function (k) {
+    DISPLAY_RULES[k] = function (v) { return typeof v === 'boolean' ? v : undefined; };
+  });
+  function applyDisplay(target, src) {
+    if (!src || typeof src !== 'object') return;
+    for (var k in DISPLAY_RULES) {
+      if (!has(DISPLAY_RULES, k) || src[k] === undefined) continue;
+      var v = DISPLAY_RULES[k](src[k]);
+      if (v !== undefined) target[k] = v;
+    }
+  }
+
+  function defaultState() {
+    var rundown = [
+      cleanTimer({ title: 'Opening', duration: 180 }),
+      cleanTimer({ title: 'Segmen 1', duration: 600 }),
+      cleanTimer({ title: 'Commercial Break', duration: 180, yellow: 30, red: 10 }),
+      cleanTimer({ title: 'Segmen 2', duration: 600 }),
+      cleanTimer({ title: 'Closing', duration: 120 })
+    ];
+    return {
+      rev: 0,
+      rundown: rundown,
+      currentId: rundown[0].id,
+      timer: { running: false, startedAt: 0, elapsed: 0, adjust: 0 },
+      message: { text: '', color: 'white', visible: false, blink: false, from: '', at: 0 },
+      presets: DEFAULT_PRESETS.slice(),
+      display: assign({}, DEFAULT_DISPLAY),
+      docs: [],
+      media: { docId: null, page: 1, visible: false, pip: true },
+      bridge: { enabled: false, roomId: '', apiKey: '', messageId: '' }
+    };
+  }
+
+  /**
+   * Rapikan state dari file (server lokal) atau dari database (mode online).
+   * opts.docExists(namaFile) — server lokal: cek file media masih ada.
+   * opts.cloud — data dari Realtime Database (array kosong = tidak ada).
+   */
+  function normalize(raw, opts) {
+    opts = opts || {};
+    var s = defaultState();
+    if (!raw || typeof raw !== 'object') return s;
+    s.rev = num(raw.rev);
+
+    var rd = toArray(raw.rundown);
+    if (rd) {
+      s.rundown = rd.slice(0, 300).map(function (t) {
+        return cleanTimer(t, { id: typeof t.id === 'string' && t.id ? t.id.slice(0, 32) : uid() });
+      });
+    } else if (opts.cloud) s.rundown = [];
+    var cid = raw.currentId;
+    s.currentId = s.rundown.some(function (t) { return t.id === cid; }) ? cid : (s.rundown[0] ? s.rundown[0].id : null);
+
+    if (raw.timer) {
+      s.timer = {
+        running: !!raw.timer.running, startedAt: num(raw.timer.startedAt),
+        elapsed: Math.max(0, num(raw.timer.elapsed)), adjust: num(raw.timer.adjust)
+      };
+      if (s.timer.running && !s.timer.startedAt) s.timer.running = false;
+    }
+    if (raw.message) {
+      s.message.text = str(raw.message.text, 300);
+      s.message.color = inList(COLORS, raw.message.color) ? raw.message.color : 'white';
+      s.message.visible = !!raw.message.visible && !!s.message.text;
+      s.message.blink = !!raw.message.blink;
+      s.message.from = str(raw.message.from, 16);
+      s.message.at = num(raw.message.at);
+    }
+    if (raw.presets !== undefined) s.presets = cleanPresets(raw.presets);
+    else if (opts.cloud) s.presets = [];
+    if (raw.display) {
+      applyDisplay(s.display, raw.display);
+      s.display.flashAt = num(raw.display.flashAt);
+      s.display.flashCount = clamp(Math.round(num(raw.display.flashCount)), 0, 30);
+    }
+
+    var docs = toArray(raw.docs) || [];
+    s.docs = docs.filter(function (d) {
+      return d && typeof d.id === 'string' && typeof d.src === 'string' &&
+        (!opts.docExists || opts.docExists(baseName(d.src)));
+    }).map(function (d) {
+      var doc = {
+        id: d.id.slice(0, 32), name: str(d.name, 120), kind: d.kind === 'image' ? 'image' : 'pdf',
+        src: baseName(d.src), file: d.file ? baseName(d.file) : '', mime: str(d.mime, 60),
+        pages: Math.max(0, parseInt(d.pages, 10) || 0), size: num(d.size), chunks: Math.max(0, parseInt(d.chunks, 10) || 0),
+        at: num(d.at), status: d.status === 'ready' ? 'ready' : 'error', error: str(d.error, 200)
+      };
+      if (opts.docExists && doc.status === 'ready' && (!doc.file || !opts.docExists(doc.file))) {
+        doc.status = 'error'; doc.error = 'File hilang';
+      }
+      if (d.status === 'converting') doc.error = 'Konversi terputus — upload ulang';
+      return doc;
+    });
+
+    if (raw.media) {
+      var mid = raw.media.docId;
+      s.media.docId = s.docs.some(function (d) { return d.id === mid; }) ? mid : null;
+      s.media.page = Math.max(1, parseInt(raw.media.page, 10) || 1);
+      s.media.visible = !!raw.media.visible && !!s.media.docId;
+      s.media.pip = raw.media.pip !== false;
+    }
+    if (raw.bridge) {
+      s.bridge.enabled = !!raw.bridge.enabled;
+      s.bridge.roomId = str(raw.bridge.roomId, 40);
+      s.bridge.apiKey = str(raw.bridge.apiKey, 200);
+      s.bridge.messageId = str(raw.bridge.messageId, 40);
+    }
+    return s;
+  }
+
+  // ───────── Logika timer ─────────
+  function cur(S) {
+    for (var i = 0; i < S.rundown.length; i++) if (S.rundown[i].id === S.currentId) return S.rundown[i];
+    return null;
+  }
+  function indexOfId(S, id) {
+    for (var i = 0; i < S.rundown.length; i++) if (S.rundown[i].id === String(id)) return i;
+    return -1;
+  }
+  function curIndex(S) { return S.currentId == null ? -1 : indexOfId(S, S.currentId); }
+
+  function runStart(S, now) {
+    var t = cur(S);
+    if (!t || t.mode === 'tod') return;
+    if (!S.timer.running) { S.timer.running = true; S.timer.startedAt = now; }
+  }
+  function runPause(S, now) {
+    var r = S.timer;
+    if (r.running) { r.elapsed += Math.max(0, now - r.startedAt); r.running = false; r.startedAt = 0; }
+  }
+  function runReset(S) { assign(S.timer, { running: false, startedAt: 0, elapsed: 0, adjust: 0 }); }
+
+  function selectTimer(S, p, force) {
+    var t = null;
+    if (p.id) { var i = indexOfId(S, p.id); t = i >= 0 ? S.rundown[i] : null; }
+    else if (hasTarget(p)) {
+      var n = parseInt(p.index, 10);
+      if (n >= 1) t = S.rundown[n - 1] || null;
+    }
+    if (!t) throw new Error('Timer tidak ditemukan');
+    if (t.id !== S.currentId || force) { S.currentId = t.id; runReset(S); }
+  }
+
+  function step(S, dir, p, now) {
+    var wasRunning = S.timer.running;
+    var i = curIndex(S);
+    var j = i < 0 ? 0 : i + dir;
+    if (j < 0 || j >= S.rundown.length) throw new Error(dir > 0 ? 'Sudah timer terakhir' : 'Sudah timer pertama');
+    S.currentId = S.rundown[j].id;
+    runReset(S);
+    // Kalau timer sedang berjalan, timer berikutnya langsung jalan (alur show tidak putus).
+    var auto = p.autostart !== undefined ? truthy(p.autostart) : wasRunning;
+    if (auto) runStart(S, now);
+  }
+
+  function adjust(S, sign, p, ctx) {
+    var v = first(p.seconds, p.time, p.value, p.amount);
+    var d = v === undefined ? 60 : Core.parseDuration(v, 's');
+    if (d == null) throw new Error('Format waktu salah (contoh: 60, 1m, 1:00)');
+    ctx.adjustMs = d * 1000;
+    S.timer.adjust += sign * d * 1000;
+  }
+
+  function findDocById(S, id) {
+    for (var i = 0; i < S.docs.length; i++) if (S.docs[i].id === String(id)) return S.docs[i];
+    return null;
+  }
+  function findDoc(S, p) {
+    var d = null;
+    if (p.id) d = findDocById(S, p.id);
+    else {
+      var i = parseInt(first(p.index, p.value), 10);
+      if (i >= 1) d = S.docs[i - 1] || null;
+      else if (S.media.docId) d = findDocById(S, S.media.docId);
+    }
+    if (!d) throw new Error('Dokumen tidak ditemukan');
+    return d;
+  }
+  function requireDoc(S) {
+    if (!S.media.docId || !findDocById(S, S.media.docId)) throw new Error('Belum ada dokumen dipilih');
+  }
+  function setPage(S, v) {
+    var d = S.media.docId ? findDocById(S, S.media.docId) : null;
+    var n = Math.max(1, parseInt(v, 10) || 1);
+    if (d && d.pages > 0) n = Math.min(n, d.pages);
+    S.media.page = n;
+  }
+
+  var ACTIONS = {
+    start: function (S, p, from, c) { if (hasTarget(p)) selectTimer(S, p, true); runStart(S, c.now); },
+    go: function (S, p, from, c) { if (hasTarget(p)) selectTimer(S, p, true); runStart(S, c.now); },
+    pause: function (S, p, from, c) { runPause(S, c.now); },
+    toggle: function (S, p, from, c) { if (S.timer.running) runPause(S, c.now); else runStart(S, c.now); },
+    reset: function (S, p, from, c) { runReset(S); if (truthy(p.autostart)) runStart(S, c.now); },
+    next: function (S, p, from, c) { step(S, 1, p, c.now); },
+    prev: function (S, p, from, c) { step(S, -1, p, c.now); },
+    load: function (S, p, from, c) { selectTimer(S, p, truthy(p.reset)); if (truthy(p.autostart)) runStart(S, c.now); },
+    add: function (S, p, from, c) { adjust(S, 1, p, c); },
+    sub: function (S, p, from, c) { adjust(S, -1, p, c); },
+    set: function (S, p) {
+      var t = cur(S);
+      if (!t) throw new Error('Belum ada timer');
+      var d = Core.parseDuration(first(p.time, p.seconds, p.value), 's');
+      if (d == null) throw new Error('Format waktu salah (contoh: 300, 5m, 5:00)');
+      t.duration = clamp(d, 0, 99 * 3600);
+      if (t.mode === 'tod') t.mode = 'down';
+      runReset(S);
+    },
+
+    message: function (S, p, from, c) {
+      var text = str(first(p.text, p.value, ''), 300).trim();
+      if (text) S.message.text = text;
+      if (!S.message.text) throw new Error('Pesan masih kosong');
+      if (inList(COLORS, p.color)) S.message.color = p.color;
+      if (p.blink !== undefined) S.message.blink = truthy(p.blink);
+      S.message.visible = true;
+      S.message.from = from;
+      S.message.at = c.now;
+    },
+    message_hide: function (S) { S.message.visible = false; },
+    message_toggle: function (S, p, from, c) {
+      if (!S.message.visible && !S.message.text) throw new Error('Pesan masih kosong');
+      S.message.visible = !S.message.visible;
+      if (S.message.visible) { S.message.from = from; S.message.at = c.now; }
+    },
+    message_clear: function (S) { S.message.visible = false; S.message.text = ''; },
+
+    flash: function (S, p, from, c) {
+      var n = parseInt(first(p.count, p.value), 10);
+      S.display.flashCount = clamp(isFinite(n) ? n : 5, 1, 30);
+      S.display.flashAt = c.now;
+    },
+    blackout: function (S, p) { S.display.blackout = onOff(first(p.on, p.value), S.display.blackout); },
+    onair: function (S, p) { S.display.onAir = onOff(first(p.on, p.value), S.display.onAir); },
+    theme: function (S, p) {
+      var map = { siang: 'day', malam: 'night', otomatis: 'auto', light: 'day', dark: 'night' };
+      var v = String(first(p.value, p.theme, 'toggle')).toLowerCase();
+      v = map[v] || v;
+      if (v === 'toggle') v = S.display.theme === 'day' ? 'night' : 'day';
+      if (!inList(['day', 'night', 'auto'], v)) throw new Error('Mode layar: day / night / auto');
+      S.display.theme = v;
+    },
+    brightness: function (S, p) {
+      var v = first(p.value, p.brightness);
+      var b = S.display.brightness;
+      if (v === 'up' || v === '+') v = b + 10;
+      else if (v === 'down' || v === '-') v = b - 10;
+      var n = Number(v);
+      if (v === undefined || !isFinite(n)) throw new Error('Kecerahan: angka 5–100');
+      S.display.brightness = clamp(Math.round(n), 5, 100);
+    },
+    view: function (S, p) {
+      var v = String(first(p.value, 'toggle')).toLowerCase();
+      if (v === 'jam') v = 'clock';
+      if (v === 'toggle') v = S.display.view === 'clock' ? 'timer' : 'clock';
+      if (!inList(['timer', 'clock'], v)) throw new Error('Tampilan: timer / clock');
+      S.display.view = v;
+    },
+    display: function (S, p) { applyDisplay(S.display, p); },
+    presets: function (S, p) { S.presets = cleanPresets(p.list); },
+
+    timer_add: function (S, p) {
+      var t = cleanTimer(p);
+      var i = p.after ? indexOfId(S, p.after) : -1;
+      S.rundown.splice(i >= 0 ? i + 1 : S.rundown.length, 0, t);
+      if (!S.currentId) { S.currentId = t.id; runReset(S); }
+      return { id: t.id };
+    },
+    timer_update: function (S, p) {
+      var i = indexOfId(S, p.id);
+      if (i < 0) throw new Error('Timer tidak ditemukan');
+      var old = S.rundown[i];
+      var t = cleanTimer(p, old);
+      S.rundown[i] = t;
+      if (t.id === S.currentId && t.mode !== old.mode) runReset(S);
+    },
+    timer_delete: function (S, p) {
+      var i = indexOfId(S, p.id);
+      if (i < 0) throw new Error('Timer tidak ditemukan');
+      S.rundown.splice(i, 1);
+      if (String(p.id) === S.currentId) {
+        var n = S.rundown[Math.min(i, S.rundown.length - 1)];
+        S.currentId = n ? n.id : null;
+        runReset(S);
+      }
+    },
+    timer_move: function (S, p) {
+      var i = indexOfId(S, p.id);
+      var j = i + (Number(p.dir) < 0 ? -1 : 1);
+      if (i < 0 || j < 0 || j >= S.rundown.length) return;
+      var tmp = S.rundown[i];
+      S.rundown[i] = S.rundown[j];
+      S.rundown[j] = tmp;
+    },
+
+    // ---- Dokumen & presentasi ----
+    doc_show: function (S, p) {
+      var d = findDoc(S, p);
+      if (d.status !== 'ready') throw new Error(d.status === 'converting' ? 'Dokumen masih dikonversi…' : 'Dokumen gagal diproses');
+      if (S.media.docId !== d.id) { S.media.docId = d.id; S.media.page = 1; }
+      if (first(p.page) !== undefined) setPage(S, p.page);
+      S.media.visible = true;
+    },
+    doc_select: function (S, p) {
+      var d = findDoc(S, p);
+      if (S.media.docId !== d.id) assign(S.media, { docId: d.id, page: 1, visible: false });
+    },
+    doc_hide: function (S) { S.media.visible = false; },
+    doc_toggle: function (S) {
+      if (!S.media.docId) throw new Error('Belum ada dokumen dipilih');
+      S.media.visible = !S.media.visible;
+    },
+    doc_next: function (S) { requireDoc(S); setPage(S, S.media.page + 1); },
+    doc_prev: function (S) { requireDoc(S); setPage(S, S.media.page - 1); },
+    doc_page: function (S, p) {
+      requireDoc(S);
+      var v = first(p.page, p.value);
+      if (v === undefined || !isFinite(parseInt(v, 10))) throw new Error('Nomor halaman tidak valid');
+      setPage(S, v);
+    },
+    doc_pip: function (S, p) { S.media.pip = onOff(first(p.on, p.value), S.media.pip); },
+    doc_meta: function (S, p) {
+      var d = findDocById(S, p.id);
+      var n = parseInt(p.pages, 10);
+      if (!d || !(n >= 1)) return;
+      d.pages = Math.min(n, 9999);
+      if (S.media.docId === d.id) setPage(S, S.media.page);
+    },
+    doc_delete: function (S, p, from, c) {
+      var i = -1;
+      for (var k = 0; k < S.docs.length; k++) if (S.docs[k].id === String(p.id)) i = k;
+      if (i < 0) throw new Error('Dokumen tidak ditemukan');
+      var d = S.docs.splice(i, 1)[0];
+      c.removedDocs.push(d);
+      if (S.media.docId === d.id) assign(S.media, { docId: null, page: 1, visible: false });
+    },
+    // Mode online: file sudah diunggah ke database, lalu didaftarkan di sini.
+    doc_add: function (S, p, from, c) {
+      if (!c.cloud) throw new Error('Perintah tidak dikenal: doc_add');
+      var id = str(p.id, 32);
+      if (!/^[a-z0-9]{8,32}$/.test(id)) throw new Error('ID dokumen tidak valid');
+      if (findDocById(S, id)) throw new Error('Dokumen sudah ada');
+      var kind = p.kind === 'image' ? 'image' : 'pdf';
+      S.docs.push({
+        id: id, name: str(p.name, 120).trim() || 'dokumen', kind: kind, src: id, file: id, mime: str(p.mime, 60),
+        pages: kind === 'image' ? 1 : 0, size: num(p.size), chunks: Math.max(0, parseInt(p.chunks, 10) || 0),
+        at: c.now, status: 'ready', error: ''
+      });
+      return { id: id };
+    }
+  };
+
+  var ALIASES = {
+    stop: 'pause', resume: 'start', play: 'start', previous: 'prev', back: 'prev',
+    startstop: 'toggle', start_stop: 'toggle', start_or_stop: 'toggle', playpause: 'toggle',
+    plus: 'add', add_time: 'add', minus: 'sub', subtract: 'sub', subtract_time: 'sub',
+    select: 'load', cue: 'load', msg: 'message', show: 'message', message_show: 'message',
+    hide: 'message_hide', msg_hide: 'message_hide', message_off: 'message_hide', clear: 'message_clear',
+    on_air: 'onair', bright: 'brightness', mode: 'theme',
+    doc_previous: 'doc_prev', doc_back: 'doc_prev', doc_goto: 'doc_page', doc_off: 'doc_hide',
+    slide_next: 'doc_next', slide_prev: 'doc_prev', slide_previous: 'doc_prev', slide_page: 'doc_page',
+    slide_goto: 'doc_page', slide_show: 'doc_show', slide_hide: 'doc_hide', slide_toggle: 'doc_toggle'
+  };
+  function normalizeAction(a) {
+    var s = String(a || '').trim().toLowerCase()
+      .replace(/^\/+|\/+$/g, '')
+      .replace(/^(api|stagetimer|st)\//, '')
+      .replace(/^(timer|display|layar)\//, '')
+      .replace(/[/\-\s]+/g, '_');
+    return has(ALIASES, s) ? ALIASES[s] : s;
+  }
+
+  // Perintah yang boleh dipicu dari luar (QLab/OSC, HTTP, Companion, dll)
+  var EXTERNAL = [
+    'start', 'go', 'pause', 'toggle', 'reset', 'next', 'prev', 'load', 'add', 'sub', 'set',
+    'message', 'message_hide', 'message_toggle', 'message_clear',
+    'flash', 'blackout', 'onair', 'theme', 'brightness', 'view',
+    'doc_show', 'doc_select', 'doc_hide', 'doc_toggle', 'doc_next', 'doc_prev', 'doc_page', 'doc_pip'
+  ];
+  var MESSAGE_ACTIONS = ['message', 'message_hide', 'message_toggle', 'message_clear'];
+  function isExternal(name) { return inList(EXTERNAL, name); }
+
+  /**
+   * Jalankan satu perintah pada state S (diubah langsung).
+   * opts: { now, cloud, extra: { nama: fn(S, p, from, ctx) } }
+   * Hasil: { ok, error?, data?, name, adjustMs, removedDocs }
+   */
+  function exec(S, action, params, from, opts) {
+    opts = opts || {};
+    var p = params && typeof params === 'object' ? params : {};
+    var name = normalizeAction(action);
+    var extra = opts.extra || {};
+    var fn = has(extra, name) ? extra[name] : has(ACTIONS, name) ? ACTIONS[name] : null;
+    if (!fn) return { ok: false, error: 'Perintah tidak dikenal: ' + action, name: name };
+    if (from === 'HP' && !S.display.remoteControl && !inList(MESSAGE_ACTIONS, name)) {
+      return { ok: false, error: 'Kontrol timer dari HP sedang dinonaktifkan oleh FOH', name: name };
+    }
+    var ctx = { now: opts.now != null ? opts.now : Date.now(), cloud: !!opts.cloud, adjustMs: 0, removedDocs: [] };
+    var data;
+    try {
+      data = fn(S, p, from, ctx);
+    } catch (e) {
+      return { ok: false, error: e.message, name: name };
+    }
+    S.rev = (S.rev || 0) + 1;
+    return { ok: true, data: data, name: name, adjustMs: ctx.adjustMs, removedDocs: ctx.removedDocs };
+  }
+
+  return {
+    MODES: MODES, COLORS: COLORS, DEFAULT_PRESETS: DEFAULT_PRESETS, DEFAULT_DISPLAY: DEFAULT_DISPLAY,
+    EXTERNAL: EXTERNAL,
+    setUid: function (fn) { uidFn = fn; },
+    uid: uid, str: str, first: first, truthy: truthy, hasTarget: hasTarget, toArray: toArray,
+    cleanTimer: cleanTimer, applyDisplay: applyDisplay, defaultState: defaultState, normalize: normalize,
+    cur: cur, curIndex: curIndex,
+    normalizeAction: normalizeAction, isExternal: isExternal, exec: exec
+  };
+});

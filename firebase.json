@@ -1,0 +1,21 @@
+{
+  "hosting": {
+    "public": "public",
+    "cleanUrls": true,
+    "trailingSlash": false,
+    "ignore": ["**/.*"],
+    "rewrites": [
+      { "source": "/foh", "destination": "/controller.html" },
+      { "source": "/layar", "destination": "/display.html" },
+      { "source": "/remote", "destination": "/hp.html" }
+    ],
+    "headers": [
+      { "source": "**/*.@(html|js|css|svg)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },
+      { "source": "/vendor/**", "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }] },
+      { "source": "**/*.mjs", "headers": [{ "key": "Content-Type", "value": "text/javascript; charset=utf-8" }] }
+    ]
+  },
+  "database": {
+    "rules": "database.rules.json"
+  }
+}

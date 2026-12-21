@@ -26,6 +26,12 @@
   .qr svg { display: block; width: 100%; height: 100%; }
   .url { display: block; text-align: center; margin-bottom: 12px; font-size: 13px; color: #bcd6ff; word-break: break-all; }
   .foot { margin-top: 24px; text-align: center; color: var(--muted); font-size: 13px; }
+  .start { max-width: 560px; margin: 0 auto; text-align: center; padding: 30px 26px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); }
+  .start h2 { margin: 0 0 10px; font-size: 22px; }
+  .start p { color: var(--muted); margin: 0 0 18px; line-height: 1.5; }
+  .start .btn { font-size: 18px; padding: 14px 26px; }
+  .start .small { font-size: 13px; margin: 18px 0 0; }
+  .foot a { color: #8db8ff; }
   @media (max-width: 820px) { .cards { grid-template-columns: 1fr; } .qr { display: none; } }
 </style>
 </head>
@@ -41,14 +47,20 @@
     <h1 id="brand">STAGE TIMER</h1>
     <p>Time keeper &amp; show director — pilih fungsi perangkat ini</p>
   </div>
-  <div class="cards">
-    <a class="hcard" href="/controller">
+  <div class="start" id="start" hidden>
+    <h2>Mulai show baru</h2>
+    <p>Versi online: controller FOH, layar panggung, dan HP terhubung lewat <b>internet</b>, tidak perlu satu Wi-Fi. Setiap show memakai satu <b>ruang</b> dengan link rahasia.</p>
+    <button class="btn primary" id="btnCreate">Buat ruang show</button>
+    <p class="small">Sudah punya ruang? Buka link controller dari laptop FOH, atau scan QR dari menu <b>Hubungkan HP</b> di controller.</p>
+  </div>
+  <div class="cards" id="cards">
+    <a class="hcard" id="aCtrl" href="/controller">
       <span class="ico"><svg class="ic"><use href="#i-settings"/></svg></span>
       <h2>Controller FOH</h2>
       <p>Untuk operator time keeper / show director: rundown, mulai &amp; jeda, tambah waktu, pesan ke panggung, dokumen &amp; presentasi.</p>
       <span class="go">Buka controller →</span>
     </a>
-    <a class="hcard" href="/display">
+    <a class="hcard" id="aDisplay" href="/display">
       <span class="ico"><svg class="ic"><use href="#i-monitor"/></svg></span>
       <h2>Layar Panggung</h2>
       <p>Buka di TV / monitor panggung, lalu klik sekali untuk layar penuh.</p>
@@ -56,7 +68,7 @@
       <span class="url" id="urlDisplay"></span>
       <span class="go">Buka layar →</span>
     </a>
-    <a class="hcard" href="/hp">
+    <a class="hcard" id="aHp" href="/hp">
       <span class="ico"><svg class="ic"><use href="#i-phone"/></svg></span>
       <h2>Remote HP</h2>
       <p>Kirim pesan ke panggung &amp; kontrol timer dari HP. Scan QR ini dengan kamera HP:</p>
@@ -68,22 +80,74 @@
   <p class="foot" id="foot">Semua perangkat harus tersambung ke Wi-Fi / LAN yang sama.</p>
 </main>
 <script src="/js/core.js"></script>
+<script src="/js/engine.js"></script>
 <script src="/js/app.js"></script>
 <script src="/js/qr.js"></script>
 <script>
-  fetch('/api/info').then(function (r) { return r.json(); }).then(function (info) {
-    var base = ST.baseUrl(info);
-    [['Display', '/display'], ['Hp', '/hp']].forEach(function (x) {
-      var url = base + x[1];
-      document.getElementById('url' + x[0]).textContent = url;
-      try { document.getElementById('qr' + x[0]).innerHTML = QR.svg(url); } catch (e) { /* abaikan */ }
-    });
-    document.getElementById('foot').innerHTML = 'Semua perangkat harus tersambung ke Wi-Fi / LAN yang sama · QLab (OSC/UDP): <b>' +
-      (info.ips[0] || location.hostname) + '</b> port <b>' + info.oscPort + '</b>';
-  });
-  fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
-    if (s.display && s.display.brand) { document.getElementById('brand').textContent = s.display.brand; document.title = s.display.brand + ' · Stage Timer'; }
-  });
+  (function () {
+    var $ = function (id) { return document.getElementById(id); };
+    function setBrand(b) { if (b) { $('brand').textContent = b; document.title = b + ' · Stage Timer'; } }
+    function setQr(key, url) {
+      $('url' + key).textContent = url;
+      try { $('qr' + key).innerHTML = QR.svg(url); } catch (e) { /* abaikan */ }
+    }
+
+    ST.ready.then(function (mode) { if (mode === 'cloud') cloud(); else local(); });
+
+    // Server lokal di laptop FOH
+    function local() {
+      fetch('/api/info').then(function (r) { return r.json(); }).then(function (info) {
+        var base = ST.baseUrl(info);
+        setQr('Display', base + '/display');
+        setQr('Hp', base + '/hp');
+        $('foot').innerHTML = 'Semua perangkat harus tersambung ke Wi-Fi / LAN yang sama · QLab (OSC/UDP): <b>' +
+          (info.ips[0] || location.hostname) + '</b> port <b>' + info.oscPort + '</b>';
+      });
+      fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) { setBrand(s.display && s.display.brand); });
+    }
+
+    // Versi online (Firebase)
+    function cloud() {
+      if (!ST.room.id || !ST.room.key) { showStart(); return; }
+      ST.peekRoom().then(function (d) {
+        if (!d) { ST.forgetRoom(); ST.room = { id: '', key: '' }; showStart(); return; }
+        ST.rememberRoom();
+        setBrand(d.brand);
+        showRoom();
+      });
+    }
+    function showStart() {
+      $('cards').hidden = true;
+      $('start').hidden = false;
+      $('foot').textContent = 'Versi online · data show tersimpan di Firebase. Untuk QLab OSC tanpa internet, pakai versi server lokal.';
+    }
+    function showRoom() {
+      $('start').hidden = true;
+      $('cards').hidden = false;
+      $('aCtrl').href = ST.link('/controller', true);
+      $('aDisplay').href = ST.link('/display', false);
+      $('aHp').href = ST.link('/hp', true);
+      setQr('Display', ST.link('/display', false));
+      setQr('Hp', ST.link('/hp', true));
+      $('foot').innerHTML = 'Versi online · ruang <b>' + ST.room.id + '</b> · perangkat cukup tersambung ke internet · ' +
+        '<a href="#" id="newRoom">Buat ruang baru</a>';
+      $('newRoom').addEventListener('click', function (e) {
+        e.preventDefault();
+        if (confirm('Buat ruang show baru? Layar & HP yang sudah tersambung perlu dibuka ulang dengan link baru.')) create();
+      });
+    }
+    function create() {
+      $('btnCreate').disabled = true;
+      ST.createRoom().then(function () {
+        try { history.replaceState(null, '', '/'); } catch (e) { /* abaikan */ }
+        location.href = ST.link('/controller', true);
+      }, function (e) {
+        $('btnCreate').disabled = false;
+        ST.toast('Gagal membuat ruang: ' + ((e && e.message) || e), 'err');
+      });
+    }
+    $('btnCreate').addEventListener('click', create);
+  })();
 </script>
 </body>
 </html>

@@ -1,3 +1,6 @@
 data/
 node_modules/
 .DS_Store
+.firebase/
+firebase-debug.log
+database-debug.log

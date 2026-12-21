@@ -21,7 +21,10 @@
   ST.connect('controller');
 
   function loadInfo() {
-    return fetch('/api/info', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    return ST.ready.then(mode => {
+      if (mode === 'cloud') return { cloud: true, ips: [], port: '', oscPort: '', pin: false, converter: '' };
+      return fetch('/api/info', { cache: 'no-store' }).then(r => r.json());
+    }).then(j => {
       info = j;
       renderInfoBits();
       return j;
@@ -48,6 +51,13 @@
   window.addEventListener('resize', scalePreview);
   if (window.ResizeObserver) new ResizeObserver(scalePreview).observe(pv);
   scalePreview();
+
+  ST.ready.then(mode => {
+    if (mode === 'cloud' && (!ST.room.id || !ST.room.key)) { location.replace('/'); return; }
+    ifr.src = ST.link('/display', false, '?preview=1');
+    $('openDisplay').href = ST.link('/display', false);
+    if (mode === 'cloud') $('fileIn').setAttribute('accept', '.pdf,.png,.jpg,.jpeg,.webp,.gif');
+  });
 
   // ───────── Render saat state berubah ─────────
   function render() {
@@ -271,7 +281,7 @@
     list.forEach(d => {
       if (d.status === 'ready' && d.kind === 'pdf' && !d.pages && !metaAsked[d.id] && window.STDoc) {
         metaAsked[d.id] = true;
-        STDoc.pageCount('/media/' + encodeURIComponent(d.file)).then(n => act('doc_meta', { id: d.id, pages: n }), () => {});
+        ST.docUrl(d).then(url => STDoc.pageCount(url)).then(n => ST.send('doc_meta', { id: d.id, pages: n }, { silent: true }), () => { metaAsked[d.id] = false; });
       }
     });
 
@@ -291,15 +301,17 @@
   }
 
   function drawThumb(box, doc, page) {
-    const url = '/media/' + encodeURIComponent(doc.file);
-    if (doc.kind === 'image') { box.innerHTML = `<img src="${url}" alt="">`; return; }
     const tok = (box._tok = (box._tok || 0) + 1);
-    const c = document.createElement('canvas');
-    STDoc.render(url, page, c, box.clientWidth || 240, box.clientHeight || 135, 2).then(() => {
-      if (box._tok !== tok) return;
-      box.innerHTML = '';
-      box.appendChild(c);
-    }, () => { if (box._tok === tok) box.innerHTML = '<span>Gagal memuat</span>'; });
+    ST.docUrl(doc).then(url => {
+      if (box._tok !== tok) return null;
+      if (doc.kind === 'image') { box.innerHTML = `<img src="${esc(url)}" alt="">`; return null; }
+      const c = document.createElement('canvas');
+      return STDoc.render(url, page, c, box.clientWidth || 240, box.clientHeight || 135, 2).then(() => {
+        if (box._tok !== tok) return;
+        box.innerHTML = '';
+        box.appendChild(c);
+      });
+    }).catch(() => { if (box._tok === tok) box.innerHTML = '<span>Gagal memuat</span>'; });
   }
 
   function renderThumbs(doc, page) {
@@ -335,6 +347,7 @@
     files.forEach(f => { uploading = uploading.then(() => uploadOne(f)); });
   }
   function uploadOne(file) {
+    if (ST.mode === 'cloud') return uploadCloud(file);
     if (file.size > MAX) { ST.toast(`${file.name} terlalu besar (maks 300 MB)`, 'err'); return Promise.resolve(); }
     return new Promise(resolve => {
       const xhr = new XMLHttpRequest();
@@ -362,6 +375,20 @@
       };
       xhr.onerror = () => { $('upl').hidden = true; ST.toast('Upload gagal — koneksi terputus', 'err'); resolve(); };
       xhr.send(file);
+    });
+  }
+  function uploadCloud(file) {
+    $('upl').hidden = false;
+    $('uplBar').style.width = '0';
+    $('uplText').textContent = file.name;
+    return ST.uploadCloud(file, f => {
+      const pct = Math.round(f * 100);
+      $('uplBar').style.width = pct + '%';
+      $('uplText').textContent = `${file.name} — ${pct}%`;
+    }).then(r => {
+      $('upl').hidden = true;
+      if (r.ok) ST.toast('Upload selesai: ' + file.name);
+      else ST.toast(r.error || 'Upload gagal', 'err');
     });
   }
   $('fileIn').addEventListener('change', e => { uploadFiles(Array.from(e.target.files)); e.target.value = ''; });
@@ -551,6 +578,17 @@
 
   // ───────── Dialog: hubungkan perangkat ─────────
   function renderConnect() {
+    if (ST.mode === 'cloud') {
+      $('ipPick').hidden = true;
+      $('connectNote').innerHTML = 'Versi online — perangkat cukup tersambung ke <b>internet</b> (Wi-Fi venue atau data seluler). ' +
+        'Link <b>Remote HP</b> &amp; <b>Controller</b> memuat kunci kontrol, jadi bagikan hanya ke kru. Link <b>Layar</b> hanya bisa melihat. ' +
+        `Ruang: <b>${esc(ST.room.id)}</b>`;
+      [['Hp', ST.link('/hp', true)], ['Display', ST.link('/display', false)], ['Ctrl', ST.link('/controller', true)]].forEach(([k, url]) => {
+        $('url' + k).textContent = url;
+        try { $('qr' + k).innerHTML = QR.svg(url); } catch (e) { $('qr' + k).textContent = ''; }
+      });
+      return;
+    }
     if (!info) { loadInfo().then(j => { if (j) renderConnect(); }); return; }
     const local = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname);
     const pick = $('ipPick');
@@ -596,7 +634,8 @@
     $('setBrand').value = d.brand || '';
     $('setH12').value = d.hour12 ? '1' : '0';
     const here = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ''; } })();
-    const opts = [['', `Otomatis — ikut komputer server (${S.serverTz || 'lokal'}${C.tzLabel(S.serverTz) ? ' · ' + C.tzLabel(S.serverTz) : ''})`]];
+    const opts = [['', S.cloud ? 'Otomatis — ikut zona waktu tiap perangkat'
+      : `Otomatis — ikut komputer server (${S.serverTz || 'lokal'}${C.tzLabel(S.serverTz) ? ' · ' + C.tzLabel(S.serverTz) : ''})`]];
     if (here && here !== S.serverTz && !TZS.some(z => z[0] === here)) opts.push([here, 'Lokasi laptop ini — ' + here]);
     $('setTz').innerHTML = opts.concat(TZS).map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
     $('setTz').value = d.timezone || '';
@@ -605,6 +644,8 @@
     $('stEnabled').checked = S.bridge.enabled;
     $('stRoom').value = S.bridge.roomId || '';
     $('stKey').value = '';
+    $('stCloudNote').hidden = !S.cloud;
+    ['stEnabled', 'stRoom', 'stKey', 'stTest', 'stSave'].forEach(id => { $(id).disabled = !!S.cloud; });
     $('stKey').placeholder = S.bridge.apiKeySet ? '•••••• tersimpan (isi untuk mengganti)' : 'tempel API key';
     renderBridgeStatus();
     renderQlab();
@@ -682,8 +723,38 @@
     ['/doc/hide', '/api/doc/hide', 'Kembali ke timer'],
   ];
   let qlabRendered = '';
+  function cloudBody(httpPath) {
+    const [p, q] = httpPath.split('?');
+    const body = { a: STEngine.normalizeAction(p) };
+    new URLSearchParams(q || '').forEach((v, k) => { body[k] = /^\d+$/.test(v) ? +v : v; });
+    body.t = { '.sv': 'timestamp' };
+    return JSON.stringify(body);
+  }
+  function renderQlabCloud() {
+    const url = `${ST.databaseURL}/cmd/${ST.room.id}/${ST.room.key}.json`;
+    $('qlabIntro').innerHTML = 'Versi online: QLab memicu timer lewat <b>Script Cue</b> yang mengirim perintah ke ruang ini lewat internet ' +
+      '(jeda ± 0,3–1 detik, dan <b>controller ini harus tetap terbuka</b> untuk meneruskannya). ' +
+      'Untuk OSC langsung tanpa internet, jalankan versi server lokal (<code>start.command</code>).';
+    $('qlabSteps').innerHTML =
+      '<li>Di QLab buat <b>Script Cue</b>, lalu tempel perintah dari kolom tengah (klik untuk menyalin).</li>' +
+      '<li>Bitfocus Companion / Stream Deck / aplikasi lain: kirim <b>HTTP POST</b> ke alamat di bawah, isinya JSON dari kolom kiri. Bagian <code>{".sv":"timestamp"}</code> wajib ada.</li>' +
+      `<li>Alamat perintah ruang ini (rahasia, memuat kunci kontrol): <code id="qUrl" title="Klik untuk menyalin">${esc(url)}</code></li>`;
+    $('cmdHead').innerHTML = '<th>Isi JSON (HTTP POST)</th><th>Script Cue QLab</th><th>Fungsi</th>';
+    $('qStatusLine').textContent = 'Status JSON (/api/status) hanya tersedia di versi server lokal.';
+    const table = $('cmdTable').closest('table');
+    table.classList.add('cloud');
+    if (qlabRendered === url) return;
+    qlabRendered = url;
+    $('cmdTable').innerHTML = CMDS.map(r => {
+      if (r.length === 1) return `<tr class="grp"><td colspan="3">${esc(r[0])}</td></tr>`;
+      const body = cloudBody(r[1]);
+      const script = `do shell script "curl -s -X POST -d '${body.replace(/"/g, '\\"')}' '${url}'"`;
+      return `<tr><td><code title="Klik untuk menyalin">${esc(body)}</code></td><td><code title="Klik untuk menyalin">${esc(script)}</code></td><td>${esc(r[2])}</td></tr>`;
+    }).join('');
+  }
   function renderQlab() {
     if (!info) return;
+    if (info.cloud) { renderQlabCloud(); return; }
     const ip = info.ips[0] || location.hostname;
     const http = `http://${ip}:${info.port}`;
     const pinQ = info.pin ? 'pin=PIN' : '';
@@ -704,11 +775,14 @@
     }).join('');
   }
   $('cmdTable').addEventListener('click', e => { const c = e.target.closest('code'); if (c) ST.copy(c.textContent); });
+  $('qlabSteps').addEventListener('click', e => { const c = e.target.closest('#qUrl'); if (c) ST.copy(c.textContent); });
 
   function renderInfoBits() {
     if (!info) return;
     const drop = $('drop').querySelector('span');
-    drop.textContent = info.converter
+    drop.textContent = info.cloud
+      ? `PDF & gambar (maks ${ST.cloudMaxMb} MB per file). Word / Excel / PowerPoint: simpan sebagai PDF dulu, lalu upload PDF-nya.`
+      : info.converter
       ? `PDF · PowerPoint · Word · Excel · gambar  (konversi Office: ${info.converter})`
       : 'PDF & gambar langsung tampil. Word / Excel / PowerPoint: simpan sebagai PDF dulu, atau pasang LibreOffice (gratis) untuk konversi otomatis.';
     renderQlab();

@@ -128,6 +128,7 @@
 <div id="hint">Klik / ketuk layar untuk layar penuh</div>
 
 <script src="/js/core.js"></script>
+<script src="/js/engine.js"></script>
 <script src="/js/app.js"></script>
 <script src="/js/docview.js"></script>
 <script>
@@ -249,16 +250,23 @@
     var key = doc.id + ':' + page + ':' + W + 'x' + H;
     if (key === docKey) return;
     docKey = key;
-    var url = '/media/' + encodeURIComponent(doc.file);
-    if (doc.kind === 'image') {
-      cls('doc-img', true);
-      if (elDocImg.getAttribute('src') !== url) elDocImg.setAttribute('src', url);
-      elDocErr.textContent = '';
-      return;
-    }
-    cls('doc-img', false);
-    if (!window.STDoc) { elDocErr.textContent = 'Penampil PDF tidak tersedia di browser ini'; return; }
     var tok = ++docTok;
+    cls('doc-img', doc.kind === 'image');
+    ST.docUrl(doc).then(function (url) {
+      if (tok !== docTok) return;
+      if (doc.kind === 'image') {
+        if (elDocImg.getAttribute('src') !== url) elDocImg.setAttribute('src', url);
+        elDocErr.textContent = '';
+        return;
+      }
+      if (!window.STDoc) { elDocErr.textContent = 'Penampil PDF tidak tersedia di browser ini'; return; }
+      showPdf(doc, url, page, W, H, tok);
+    }, function (e) {
+      if (tok === docTok) { docKey = ''; elDocErr.textContent = 'Dokumen tidak bisa dimuat: ' + ((e && e.message) || e); }
+    });
+  }
+
+  function showPdf(doc, url, page, W, H, tok) {
     getPage(url, page, W, H).then(function (r) {
       if (tok !== docTok) return;
       elDocErr.textContent = '';

@@ -1,7 +1,9 @@
 # Stage Timer — MATADOR TV
 
-Timer panggung berbasis web untuk **time keeper & show director** di FOH.
-Ringan, tanpa instalasi paket tambahan, dan tetap jalan **tanpa internet** (cukup Wi‑Fi/LAN venue).
+Timer panggung berbasis web untuk **time keeper & show director** di FOH. Ada dua cara pakai:
+
+- **Versi online**: <https://matador-stage-timer.web.app>. Tanpa instalasi, perangkat cukup terhubung ke internet. Lihat [bagian 9](#9-versi-online-firebase).
+- **Server lokal** (di bawah): jalan **tanpa internet** (cukup Wi‑Fi/LAN venue), dengan QLab lewat OSC dan konversi Office.
 
 | Halaman | Alamat | Untuk |
 |---|---|---|
@@ -135,9 +137,51 @@ PORT=8080 OSC_PORT=9000 node server.js
 
 ## 8. Akses dari luar jaringan (opsional)
 
-Aplikasi ini dirancang untuk jaringan lokal venue (paling stabil untuk show).
-Jika perlu dibuka dari luar, gunakan VPN seperti Tailscale, atau integrasi stagetimer.io di atas.
+Server lokal dirancang untuk jaringan lokal venue (paling stabil untuk show).
+Jika perlu dibuka dari luar, pakai **versi online** (bagian 9), VPN seperti Tailscale, atau integrasi stagetimer.io di atas.
 Jangan membuka port server langsung ke internet tanpa PIN.
+
+## 9. Versi online (Firebase)
+
+Buka <https://matador-stage-timer.web.app>, lalu klik **Buat ruang show**. Controller langsung terbuka.
+Satu show = satu **ruang**. Di controller, tombol **Hubungkan HP** memberi tiga link + QR:
+
+| Link | Isi | Bisa apa |
+|---|---|---|
+| **Layar panggung** | `/display#r=RUANG` | Hanya melihat |
+| **Remote HP** | `/hp#r=RUANG&k=KUNCI` | Kirim pesan & kontrol (sesuai pengaturan) |
+| **Controller lain** | `/controller#r=RUANG&k=KUNCI` | Kontrol penuh |
+
+Link yang memuat `k=` adalah kunci kontrol, jadi bagikan hanya ke kru. Laptop FOH mengingat ruangnya,
+jadi membuka `/controller` lagi kembali ke ruang yang sama. Ruang baru bisa dibuat dari halaman awal.
+
+**QLab di versi online** memakai *Script Cue* (bukan OSC). Perintah siap salin ada di Pengaturan → **QLab & API**, contoh:
+
+```applescript
+do shell script "curl -s -X POST -d '{\"a\":\"next\",\"t\":{\".sv\":\"timestamp\"}}' 'https://…firebasedatabase.app/cmd/RUANG/KUNCI.json'"
+```
+
+Perintah ini diteruskan oleh controller yang sedang terbuka (jeda ± 0,3–1 detik). Companion / Stream Deck
+bisa mengirim HTTP POST yang sama.
+
+**Batasan versi online** (pakai server lokal bila butuh ini):
+
+- Perlu internet di semua perangkat, termasuk Mac QLab.
+- QLab tidak bisa memakai OSC langsung, hanya Script Cue, dan controller harus terbuka.
+- Dokumen: PDF & gambar maks 25 MB per file. Word / Excel / PowerPoint perlu disimpan sebagai PDF dulu.
+- Integrasi stagetimer.io & PIN hanya ada di server lokal.
+
+### Deploy ulang (pengembang)
+
+Project Firebase: `matador-stage-timer` (terpisah dari project lain; dikunci di `.firebaserc`).
+
+```bash
+firebase deploy --project matador-stage-timer          # hosting + aturan database
+```
+
+Aturan keamanan ada di `database.rules.json`. Kunci ruang tidak pernah bisa dibaca; setiap penulisan
+harus menyertakan bukti kunci di permintaan yang sama, sehingga link layar tidak bisa mengubah apa pun.
+Logika timer dipakai bersama oleh server lokal dan versi online (`public/js/engine.js`).
 
 ---
 

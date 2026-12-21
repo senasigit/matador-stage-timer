@@ -51,7 +51,7 @@
     <span class="conn" id="conn"><i class="dot"></i><span>Menghubungkan…</span></span>
     <span class="pill" id="cntDisplay" title="Layar panggung yang terhubung"><svg class="ic"><use href="#i-monitor"/></svg><b>0</b></span>
     <span class="pill" id="cntRemote" title="HP yang terhubung"><svg class="ic"><use href="#i-phone"/></svg><b>0</b></span>
-    <a class="btn sm" href="/display" target="_blank" rel="noopener"><svg class="ic"><use href="#i-external"/></svg>Buka layar</a>
+    <a class="btn sm" id="openDisplay" href="/display" target="_blank" rel="noopener"><svg class="ic"><use href="#i-external"/></svg>Buka layar</a>
     <button class="btn sm" id="btnConnect"><svg class="ic"><use href="#i-phone"/></svg>Hubungkan HP</button>
     <button class="btn sm icon" id="btnSettings" title="Pengaturan" aria-label="Pengaturan"><svg class="ic"><use href="#i-settings"/></svg></button>
   </div>
@@ -62,7 +62,7 @@
     <!-- LIVE -->
     <div class="card live">
       <div class="preview-wrap">
-        <div class="preview" id="preview"><iframe src="/display?preview=1" title="Preview layar panggung" tabindex="-1"></iframe></div>
+        <div class="preview" id="preview"><iframe src="about:blank" title="Preview layar panggung" tabindex="-1"></iframe></div>
         <span class="preview-tag">PREVIEW LAYAR</span>
       </div>
       <div class="now">
@@ -239,7 +239,7 @@
 <!-- Dialog: hubungkan perangkat -->
 <dialog class="dlg wide" id="dlgConnect">
   <div class="dlg-head"><h3>Hubungkan perangkat</h3><button type="button" class="btn sm icon ghost" data-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button></div>
-  <p class="note">Semua perangkat harus tersambung ke <b>Wi-Fi / LAN yang sama</b> dengan komputer ini. Scan QR dengan kamera HP, atau ketik alamatnya di browser.</p>
+  <p class="note" id="connectNote">Semua perangkat harus tersambung ke <b>Wi-Fi / LAN yang sama</b> dengan komputer ini. Scan QR dengan kamera HP, atau ketik alamatnya di browser.</p>
   <div class="ip-pick" id="ipPick" hidden><span>Jaringan:</span><select id="ipSelect"></select></div>
   <div class="connect-grid">
     <div class="connect-item">
@@ -287,22 +287,23 @@
 
   <section data-pane="qlab" hidden>
     <p class="note" id="qlabIntro"></p>
-    <ol class="steps">
+    <ol class="steps" id="qlabSteps">
       <li><b>QLab → Workspace Settings → Network</b>: buat patch baru, tipe <b>OSC</b>, protokol <b>UDP</b>, tujuan <code id="qIp">IP</code> port <code id="qPort">7777</code>. Jika QLab di Mac yang sama, pakai <code>127.0.0.1</code>.</li>
       <li>Buat <b>Network Cue</b>, pilih patch tadi, lalu isi pesan OSC dari tabel di bawah, mis. <code>/timer/start</code>.</li>
       <li>Alternatif tanpa OSC: <b>Script Cue</b> berisi <code id="qCurl">do shell script "curl -s http://127.0.0.1:3000/api/start"</code></li>
     </ol>
     <div class="table-wrap">
       <table class="cmd-table">
-        <thead><tr><th>OSC (QLab)</th><th>HTTP (Companion / Stream Deck / script)</th><th>Fungsi</th></tr></thead>
+        <thead><tr id="cmdHead"><th>OSC (QLab)</th><th>HTTP (Companion / Stream Deck / script)</th><th>Fungsi</th></tr></thead>
         <tbody id="cmdTable"></tbody>
       </table>
     </div>
-    <p class="hint-line">Status langsung (JSON) untuk aplikasi lain: <code id="qStatus">/api/status</code></p>
+    <p class="hint-line" id="qStatusLine">Status langsung (JSON) untuk aplikasi lain: <code id="qStatus">/api/status</code></p>
   </section>
 
   <section data-pane="st" hidden>
     <p class="note">Teruskan setiap perintah dari aplikasi ini ke <b>room stagetimer.io</b> — berguna untuk layar cadangan atau remote lewat internet. Buat rundown yang <b>sama urutannya</b> di stagetimer.io. API key ada di stagetimer.io → menu room → <i>API</i>. Butuh koneksi internet.</p>
+    <p class="note warn" id="stCloudNote" hidden>Integrasi stagetimer.io hanya tersedia di <b>server lokal</b> (start.command), karena stagetimer.io tidak menerima perintah langsung dari browser.</p>
     <label class="check st-enable"><input type="checkbox" id="stEnabled"> Aktifkan integrasi stagetimer.io</label>
     <div class="grid2">
       <label class="fld"><span>Room ID</span><input type="text" id="stRoom" maxlength="40" placeholder="mis. 6ADP4P5U"></label>
@@ -314,6 +315,7 @@
 </dialog>
 
 <script src="/js/core.js"></script>
+<script src="/js/engine.js"></script>
 <script src="/js/app.js"></script>
 <script src="/js/qr.js"></script>
 <script src="/js/docview.js"></script>

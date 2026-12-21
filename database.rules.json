@@ -1,0 +1,50 @@
+{
+  "rules": {
+    // Kunci kontrol tiap ruang: dibuat sekali, tidak pernah bisa dibaca.
+    "keys": {
+      "$room": {
+        ".read": false,
+        ".write": "!data.exists() && $room.matches(/^[a-z0-9]{8,32}$/) && newData.isString() && newData.val().matches(/^[a-z0-9]{16,64}$/)"
+      }
+    },
+    // Bukti kunci: setiap penulisan state/file harus menulis bukti ini di permintaan yang sama.
+    "proof": {
+      "$room": {
+        ".read": false,
+        ".write": "newData.child('k').val() === newData.parent().parent().child('keys').child($room).val() && newData.child('t').val() === now",
+        ".validate": "newData.hasChildren(['k', 't'])"
+      }
+    },
+    "rooms": {
+      "$room": {
+        // Siapa pun yang tahu ID ruang boleh melihat (link layar).
+        ".read": "root.child('keys').child($room).exists()",
+        "s": {
+          ".write": "newData.parent().parent().parent().child('proof').child($room).child('t').val() === now"
+        },
+        "f": {
+          ".write": "newData.parent().parent().parent().child('proof').child($room).child('t').val() === now"
+        },
+        // Daftar perangkat yang sedang tersambung.
+        "p": {
+          "$pid": {
+            ".write": "root.child('keys').child($room).exists()",
+            ".validate": "newData.isString() && newData.val().length <= 16"
+          }
+        }
+      }
+    },
+    // Antrean perintah dari QLab / Companion (REST). Path memuat kunci kontrol.
+    "cmd": {
+      "$room": {
+        "$key": {
+          ".read": "$key === root.child('keys').child($room).val()",
+          "$id": {
+            ".write": "$key === root.child('keys').child($room).val() && (!newData.exists() || (!data.exists() && newData.child('t').val() === now))",
+            ".validate": "!newData.exists() || newData.child('a').isString()"
+          }
+        }
+      }
+    }
+  }
+}

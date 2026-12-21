@@ -196,3 +196,11 @@ body.dragging .drop { border-color: var(--blue); background: rgba(59, 130, 246, 
   .connect-grid, .grid2 { grid-template-columns: 1fr; }
   .layout { padding: 10px; gap: 10px; }
 }
+
+/* Mode online */
+.note.warn { border-color: rgba(255, 196, 0, .45); color: #ffd666; margin-bottom: 12px; }
+.cmd-table.cloud { table-layout: fixed; }
+.cmd-table.cloud code { display: inline-block; max-width: 100%; white-space: normal; word-break: break-all; font-size: 12px; }
+.cmd-table.cloud th:nth-child(1) { width: 30%; }
+.cmd-table.cloud th:nth-child(3) { width: 22%; }
+#qUrl { display: inline-block; max-width: 100%; white-space: normal; word-break: break-all; cursor: copy; }
