@@ -75,5 +75,14 @@
     return open(url).then(function (pdf) { return pdf.numPages; });
   }
 
-  window.STDoc = { open: open, render: render, pageCount: pageCount };
+  /** Lepaskan PDF dari memori (dipanggil saat dokumen dihapus). */
+  function forget(url) {
+    var p = docCache[url];
+    if (!p) return;
+    delete docCache[url];
+    docOrder = docOrder.filter(function (u) { return u !== url; });
+    p.then(function (doc) { doc.destroy(); }, function () {});
+  }
+
+  window.STDoc = { open: open, render: render, pageCount: pageCount, forget: forget };
 })();

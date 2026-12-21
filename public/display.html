@@ -16,8 +16,9 @@
   #stage {
     --bg: #000; --fg: #fff; --muted: #8d939c; --track: #1d2025;
     --yellow: #ffc400; --red: #ff3131; --green: #22d36a;
+    --fw: 0px; --digit: var(--fg); --clock: var(--fg); --dw: bold; --cs: 1; --ls: 1;
     position: fixed; top: 0; right: 0; bottom: 0; left: 0;
-    display: flex; flex-direction: column; overflow: hidden;
+    display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box; padding: var(--fw);
     background: var(--bg); color: var(--fg);
     transition: background-color .4s, color .4s;
   }
@@ -26,14 +27,21 @@
     --yellow: #b05f00; --red: #d10000; --green: #00873b;
   }
 
-  /* Header: nama acara + jam lokasi */
-  .top { flex: 0 0 auto; height: 10vh; box-sizing: border-box; padding: 2.4vh 3vw 0; display: flex; align-items: center; justify-content: space-between; gap: 3vw; }
-  .brand { display: flex; align-items: center; gap: 1.2vw; min-width: 0; font-size: 3.2vh; font-weight: bold; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; }
-  .onair { display: none; background: var(--red); color: #fff; padding: .6vh 1.1vw; border-radius: .8vh; letter-spacing: .1em; }
+  /* Header: logo + nama acara, nama + logo tim, jam lokasi */
+  .top { flex: 0 0 auto; min-height: 10vh; box-sizing: border-box; padding: 2.4vh 3vw 0; display: flex; align-items: center; justify-content: space-between; gap: 3vw; }
+  .brand, .right { display: flex; align-items: center; gap: 1.2vw; min-width: 0; }
+  .right { flex: 0 1 auto; justify-content: flex-end; gap: 2vw; }
+  .label { font-size: 3.2vh; font-weight: bold; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .label:empty { display: none; }
+  .team { display: flex; align-items: center; gap: 1.2vw; min-width: 0; }
+  .logo { display: none; height: calc(6vh * var(--ls)); max-width: 30vw; object-fit: contain; flex: 0 0 auto; }
+  .logo.on { display: block; }
+  .onair { display: none; flex: 0 0 auto; background: var(--red); color: #fff; font-size: 3.2vh; font-weight: bold; padding: .6vh 1.1vw; border-radius: .8vh; letter-spacing: .1em; white-space: nowrap; }
   .onair.on { display: inline-block; }
-  .clock { font-size: 6.4vh; font-weight: bold; white-space: nowrap; }
+  .clock { font-size: calc(6.4vh * var(--cs)); font-weight: bold; white-space: nowrap; color: var(--clock); }
   .clock small { font-size: .45em; color: var(--muted); margin-left: .5em; letter-spacing: .06em; }
-  .no-clock .clock { visibility: hidden; }
+  .clock small:empty { display: none; }
+  .no-clock .clock { display: none; }
 
   /* Area timer */
   .main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; align-items: center; padding: 1vh 3vw 3vh; box-sizing: border-box; }
@@ -46,7 +54,7 @@
   .view-clock .overtag { display: none !important; }
 
   .timerbox { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .timer { display: inline-block; font-weight: bold; line-height: 1; white-space: nowrap; letter-spacing: -.01em; font-size: 20vh; transition: color .3s; }
+  .timer { display: inline-block; font-weight: var(--dw); color: var(--digit); line-height: 1; white-space: nowrap; letter-spacing: -.01em; font-size: 20vh; transition: color .3s; }
   .phase-yellow .timer { color: var(--yellow); }
   .phase-red .timer, .phase-over .timer { color: var(--red); }
   .phase-over { animation: overpulse 1.2s ease-in-out infinite; }
@@ -75,13 +83,20 @@
   @keyframes blink { 50% { opacity: .12; } }
 
   /* Dokumen / presentasi */
-  .docbox { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; align-items: center; justify-content: center; background: var(--bg); }
+  .docbox { display: none; position: absolute; top: var(--fw); right: var(--fw); bottom: var(--fw); left: var(--fw); align-items: center; justify-content: center; background: var(--bg); }
   .doc-on .top, .doc-on .main { display: none; }
   .doc-on .docbox { display: flex; }
   .docbox canvas { display: block; }
   #docimg { display: none; width: 100%; height: 100%; object-fit: contain; }
   .doc-img #docimg { display: block; }
   .doc-img .docbox canvas { display: none; }
+  #lyric { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; box-sizing: border-box; padding: 4vh 5vw 5vh; flex-direction: column; align-items: center; justify-content: center; }
+  .doc-text #lyric { display: flex; }
+  .pip-on #lyric { padding-bottom: 19vh; }
+  .doc-text .docbox canvas, .doc-text #docimg { display: none !important; }
+  .lyrtitle { flex: 0 0 auto; font-size: 2.6vh; font-weight: bold; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 2vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .lyrbox { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .lyrtext { max-width: 100%; overflow: hidden; text-align: center; font-weight: bold; line-height: 1.22; white-space: pre-line; color: var(--fg); }
   .docerr { position: absolute; left: 0; right: 0; top: 45%; text-align: center; font-size: 3vh; color: var(--muted); }
   .doc-on .message { position: absolute; left: 0; right: 0; bottom: 0; height: 24%; z-index: 3; background: rgba(0, 0, 0, .88); border-top-color: var(--red); }
   .doc-on .message.c-white .msgtext { color: #fff; }
@@ -93,6 +108,14 @@
   .phase-yellow .pip b { color: #ffc400; }
   .phase-red .pip b, .phase-over .pip b { color: #ff3b30; }
   .has-msg.pip-on .pip { bottom: calc(24% + 2.6vh); }
+
+  /* Bingkai */
+  #frame { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; pointer-events: none; box-sizing: border-box; border: var(--fw) solid var(--fc, #fff); transition: border-color .3s; }
+  .has-frame #frame { display: block; }
+  .frame-phase #frame { border-color: var(--muted); }
+  .frame-phase.running #frame { border-color: var(--green); }
+  .frame-phase.phase-yellow #frame { border-color: var(--yellow); }
+  .frame-phase.phase-red #frame, .frame-phase.phase-over #frame { border-color: var(--red); }
 
   /* Lapisan efek */
   #flash, #dim, #blackout { position: fixed; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
@@ -108,8 +131,11 @@
 <body>
 <div id="stage" class="phase-normal">
   <header class="top">
-    <div class="brand"><span class="onair" id="onair">● ON AIR</span><span id="brand"></span></div>
-    <div class="clock"><span id="clock">--:--:--</span><small id="tz"></small></div>
+    <div class="brand"><img class="logo" id="logoEvent" alt=""><span class="label" id="brand"></span><span class="onair" id="onair">● ON AIR</span></div>
+    <div class="right">
+      <div class="team"><span class="label" id="team"></span><img class="logo" id="logoTeam" alt=""></div>
+      <div class="clock"><span id="clock">--:--:--</span><small id="tz"></small></div>
+    </div>
   </header>
   <main class="main">
     <div class="titlerow"><span class="overtag">LEWAT WAKTU</span><span class="title" id="title">Menghubungkan…</span></div>
@@ -117,7 +143,10 @@
     <div class="sub"><span id="speaker"></span><span id="next"></span></div>
     <div class="progress"><i id="bar"></i></div>
   </main>
-  <div class="docbox" id="docbox"><img id="docimg" alt=""><div class="docerr" id="docerr"></div></div>
+  <div class="docbox" id="docbox"><img id="docimg" alt="">
+    <div id="lyric"><div class="lyrtitle" id="lyrTitle"></div><div class="lyrbox" id="lyrBox"><div class="lyrtext" id="lyrText"></div></div></div>
+    <div class="docerr" id="docerr"></div></div>
+  <div id="frame"></div>
   <div class="pip" id="pip"><span id="pipTitle"></span><b id="pipTime"></b></div>
   <div class="message" id="msg"><div class="msgtext" id="msgText"></div></div>
 </div>
@@ -143,7 +172,10 @@
       elSpeaker = $('speaker'), elNext = $('next'), elClock = $('clock'), elTz = $('tz'), elBar = $('bar'),
       elMsg = $('msg'), elMsgText = $('msgText'), elDim = $('dim'), elBlack = $('blackout'), elFlash = $('flash'),
       elOff = $('offline'), elBrand = $('brand'), elOnAir = $('onair'), elDoc = $('docbox'), elDocImg = $('docimg'),
-      elDocErr = $('docerr'), elPipTitle = $('pipTitle'), elPipTime = $('pipTime');
+      elDocErr = $('docerr'), elPipTitle = $('pipTitle'), elPipTime = $('pipTime'), elTeam = $('team'),
+      elLyrTitle = $('lyrTitle'), elLyrBox = $('lyrBox'), elLyrText = $('lyrText'),
+      logoEls = { event: $('logoEvent'), team: $('logoTeam') };
+  var E = window.STEngine;
 
   var S = null;
   var cache = {};
@@ -151,6 +183,9 @@
   var curPhase = 'normal';
   var fitKey = '';
   var msgFitKey = '';
+  var lyrFitKey = '';
+  var styleKey = '';
+  var flashColor = '#fff';
 
   function setText(el, key, v) { v = v == null ? '' : String(v); if (cache[key] !== v) { cache[key] = v; el.textContent = v; } }
   function cls(name, on) {
@@ -167,6 +202,9 @@
   function applyState() {
     var d = S.display || {};
     setText(elBrand, 'brand', d.brand || '');
+    setText(elTeam, 'team', d.team || '');
+    applyStyle(d);
+    applyLogos();
     cls('no-clock', !d.showClock);
     cls('no-title', !d.showTitle);
     cls('no-speaker', !d.showSpeaker);
@@ -187,15 +225,85 @@
     tick();
   }
 
+  // ---------- Gaya tampilan (warna, bingkai, ukuran) ----------
+  function hexRgb(h) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(h || '');
+    if (!m) return null;
+    var n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mix(a, b, t) { // a*t + b*(1-t)
+    var x = hexRgb(a), y = hexRgb(b);
+    if (!x || !y) return '';
+    return '#' + [0, 1, 2].map(function (i) {
+      var v = Math.round(x[i] * t + y[i] * (1 - t));
+      return (v < 16 ? '0' : '') + v.toString(16);
+    }).join('');
+  }
+  function isLight(h) {
+    var c = hexRgb(h);
+    return !!c && (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) > 140;
+  }
+  function applyStyle(d) {
+    var day = !!classes.day;
+    var key = [day, d.digitColor, d.textColor, d.bgColor, d.warnColor, d.dangerColor, d.clockColor, d.digitScale, d.digitWeight,
+      d.frame, d.frameColor, d.frameWidth, d.logoScale, d.clockScale].join('|');
+    if (key === styleKey) return;
+    styleKey = key;
+    var st = stage.style;
+    var bg = d.bgColor || (day ? '#ffffff' : '#000000');
+    var fg = d.textColor || (day ? '#000000' : '#ffffff');
+    function set(name, v) { if (v) st.setProperty(name, v); else st.removeProperty(name); }
+    set('--bg', d.bgColor);
+    set('--fg', d.textColor);
+    var custom = d.bgColor || d.textColor;
+    set('--muted', custom ? mix(fg, bg, 0.58) : '');
+    set('--track', custom ? mix(fg, bg, 0.14) : '');
+    set('--digit', d.digitColor);
+    set('--clock', d.clockColor);
+    set('--yellow', d.warnColor);
+    set('--red', d.dangerColor);
+    set('--dw', d.digitWeight === 'normal' ? 'normal' : '');
+    set('--cs', d.clockScale && d.clockScale !== 100 ? String(d.clockScale / 100) : '');
+    set('--ls', d.logoScale && d.logoScale !== 100 ? String(d.logoScale / 100) : '');
+    var framed = d.frame === 'solid' || d.frame === 'phase';
+    set('--fw', framed ? ((d.frameWidth || 6) * 0.25).toFixed(2) + 'vh' : '');
+    set('--fc', d.frame === 'solid' ? (d.frameColor || '#ffffff') : '');
+    cls('has-frame', framed);
+    cls('frame-phase', d.frame === 'phase');
+    flashColor = isLight(bg) ? '#000' : '#fff';
+    elFlash.style.background = flashColor;
+    fitKey = ''; msgFitKey = ''; lyrFitKey = '';
+  }
+
+  var logoKey = {};
+  function applyLogos() {
+    var logos = S.logos || {};
+    ['event', 'team'].forEach(function (slot) {
+      var lg = logos[slot], el = logoEls[slot];
+      var k = lg ? (lg.id + ':' + (lg.file || '')) : '';
+      if (logoKey[slot] === k) return;
+      logoKey[slot] = k;
+      if (!lg) { el.className = 'logo'; el.removeAttribute('src'); return; }
+      ST.docUrl(lg).then(function (url) {
+        if (logoKey[slot] !== k) return;
+        el.onload = function () { fitKey = ''; };
+        el.setAttribute('src', url);
+        el.className = 'logo on';
+      }, function () { if (logoKey[slot] === k) { logoKey[slot] = ''; el.className = 'logo'; } });
+    });
+  }
+
   // ---------- Ukuran huruf otomatis ----------
   function fitTimer(text) {
     var W = elBox.clientWidth, H = elBox.clientHeight;
-    var key = text.replace(/\d/g, '0') + '|' + W + 'x' + H;
+    var sc = ((S.display && S.display.digitScale) || 100) / 100;
+    var key = text.replace(/\d/g, '0') + '|' + W + 'x' + H + '|' + sc;
     if (key === fitKey || !W || !H) return;
     fitKey = key;
     elTimer.style.fontSize = '100px';
     var w = elTimer.offsetWidth || 1;
-    elTimer.style.fontSize = Math.max(10, Math.floor(Math.min(100 * W * 0.97 / w, H * 1.06))) + 'px';
+    elTimer.style.fontSize = Math.max(10, Math.floor(sc * Math.min(100 * W * 0.97 / w, H * 1.06))) + 'px';
   }
 
   function fitMsg() {
@@ -214,6 +322,29 @@
       else hi = mid;
     }
     elMsgText.style.fontSize = Math.floor(best) + 'px';
+  }
+
+  // Lirik: tiap baris diusahakan tetap satu baris; baris yang sangat panjang boleh terlipat.
+  function fitLyric() {
+    var W = elLyrBox.clientWidth, H = elLyrBox.clientHeight;
+    var key = (cache.lyr || '') + '|' + W + 'x' + H;
+    if (key === lyrFitKey || !W || !H) return;
+    lyrFitKey = key;
+    var vh = window.innerHeight / 100;
+    function search(ws) {
+      elLyrText.style.whiteSpace = ws;
+      var lo = 8, hi = Math.max(16, 15 * vh), best = lo;
+      for (var i = 0; i < 16; i++) {
+        var mid = (lo + hi) / 2;
+        elLyrText.style.fontSize = mid + 'px';
+        if (elLyrText.scrollWidth <= W + 1 && elLyrText.offsetWidth <= W + 1 && elLyrText.offsetHeight <= H + 1) { best = mid; lo = mid; }
+        else hi = mid;
+      }
+      return best;
+    }
+    var best = search('pre');
+    if (best < 5.5 * vh) best = search('pre-line');
+    elLyrText.style.fontSize = Math.floor(best) + 'px';
   }
 
   // ---------- Dokumen ----------
@@ -243,7 +374,19 @@
     var doc = currentDoc();
     cls('doc-on', !!doc);
     cls('pip-on', !!doc && S.media.pip !== false);
+    cls('doc-text', !!doc && doc.kind === 'text');
     if (!doc) { docKey = ''; return; }
+    if (doc.kind === 'text') {
+      var secs = E.lyricSections(doc.text || '');
+      var n = Math.min(Math.max(1, S.media.page || 1), Math.max(1, secs.length));
+      setText(elLyrTitle, 'lyrTitle', (doc.name || 'Lirik') + (secs.length > 1 ? '  ·  ' + n + '/' + secs.length : ''));
+      setText(elLyrText, 'lyr', secs[n - 1] || '');
+      elDocErr.textContent = '';
+      docKey = 'text:' + doc.id;
+      docTok++;
+      fitLyric();
+      return;
+    }
     var W = elDoc.clientWidth, H = elDoc.clientHeight;
     if (!W || !H) return;
     var page = S.media.page || 1;
@@ -292,18 +435,20 @@
     var tz = C.effectiveTz(S);
 
     var day = C.isDay(d, now, tz);
-    if (classes.day !== day) { cls('day', day); elFlash.style.background = day ? '#000' : '#fff'; }
+    if (classes.day !== day) { cls('day', day); applyStyle(d); }
 
-    var clk = C.formatClock(now, tz, d.hour12, true);
+    var wall = C.wallNow(S, now);
+    var clk = C.formatClock(wall, tz, d.hour12, d.clockSeconds !== false);
     setText(elClock, 'clock', clk);
-    setText(elTz, 'tz', C.tzLabel(tz));
+    setText(elTz, 'tz', d.clockTz === false ? '' : C.tzLabel(tz));
 
     var v = C.computeView(S, now, tz);
+    cls('running', !!v.running);
     var text, phase;
     if (d.view === 'clock') {
       text = clk;
       phase = 'normal';
-      setText(elTitle, 'title', C.formatDate(now, tz));
+      setText(elTitle, 'title', C.formatDate(wall, tz));
     } else {
       text = v.text;
       phase = v.phase;
@@ -329,14 +474,14 @@
     updateDoc();
     if (classes['doc-on']) {
       setText(elPipTime, 'pip', d.view === 'clock' ? clk : v.text);
-      setText(elPipTitle, 'pipTitle', d.view === 'clock' ? C.tzLabel(tz) : (v.timer ? v.timer.title : ''));
+      setText(elPipTitle, 'pipTitle', d.view === 'clock' ? (d.clockTz === false ? '' : C.tzLabel(tz)) : (v.timer ? v.timer.title : ''));
     } else {
       fitTimer(text);
     }
     fitMsg();
   }
   setInterval(tick, preview ? 100 : 50);
-  window.addEventListener('resize', function () { fitKey = ''; msgFitKey = ''; tick(); });
+  window.addEventListener('resize', function () { fitKey = ''; msgFitKey = ''; lyrFitKey = ''; tick(); });
 
   // ---------- Layar penuh, kursor, layar tetap menyala ----------
   if (!preview) {

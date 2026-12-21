@@ -60,7 +60,20 @@ Buka `/display` di TV/laptop panggung → **klik sekali** untuk layar penuh.
 Matikan *sleep / screen saver* di perangkat layar. Jika koneksi putus, timer tetap berjalan
 dan muncul tanda **OFFLINE** kecil; layar menyambung ulang sendiri.
 
-## 4. Dokumen & presentasi (PDF, PowerPoint, Word, Excel, gambar)
+### Gaya tampilan
+
+Di controller: **Layar panggung → Gaya tampilan**. Semua perubahan langsung terlihat di preview dan di layar.
+
+- **Angka timer**: warna, ukuran (30–100%), tebal/normal, warna kuning & merah sendiri.
+- **Teks & latar**: warna khusus, atau ikut mode siang/malam.
+- **Bingkai**: tanpa / warna tetap / *ikut status* (hijau saat jalan, kuning, merah saat waktu hampir habis), tebal bisa diatur.
+- **Logo & nama**: nama acara + logo acara (kiri atas), nama tim show + logo tim (kanan atas), ukuran logo.
+  Logo boleh PNG/JPG/WebP/SVG; otomatis diperkecil.
+- **Jam realtime**: tampil/sembunyi, dengan/tanpa detik, label zona (WIB), 24/12 jam, ukuran, warna,
+  zona waktu, dan **koreksi jam** (± detik/menit) bila jam venue berbeda dari jam internet.
+- *Kembalikan gaya bawaan* mengembalikan warna/ukuran/bingkai/jam; nama, logo & zona tetap.
+
+## 4. Dokumen, presentasi & lirik (PDF, PowerPoint, Word, Excel, gambar, .txt)
 
 Upload dari controller mana pun (tombol *Upload* atau tarik file ke halaman), lalu **Tampilkan**.
 Slide/halaman bisa dipindah dari:
@@ -77,6 +90,15 @@ menjaga host tetap melihat sisa waktu selama slide tampil. Pesan tetap muncul di
   **LibreOffice** (gratis, <https://www.libreoffice.org>) atau Keynote/Pages/Numbers.
   Tanpa itu: di Office pilih *File → Save As → PDF*, lalu upload PDF-nya.
 - Animasi/transisi PowerPoint dan video di dalam slide tidak ikut (yang tampil adalah halamannya).
+
+**Lirik lagu**: klik **Buat lirik** untuk menulis langsung, atau upload file **.txt**. Pisahkan tiap slide
+dengan **baris kosong** atau baris `---`. Di layar, tiap bait tampil besar di tengah; pindah bait dengan
+PageDown / clicker / HP / QLab `/doc/next` seperti slide. Lirik bisa diedit kapan saja (ikon pensil).
+Lirik dalam bentuk gambar cukup di-upload sebagai gambar.
+
+**Menghapus file**: ikon tempat sampah menghapus satu item, **Hapus semua** mengosongkan daftar.
+File-nya ikut dihapus dari penyimpanan (folder `data/media` atau database online) supaya memori lega.
+Di bawah daftar terlihat jumlah item & ukuran yang terpakai.
 
 ## 5. Trigger dari QLab
 
@@ -170,6 +192,18 @@ bisa mengirim HTTP POST yang sama.
 - QLab tidak bisa memakai OSC langsung, hanya Script Cue, dan controller harus terbuka.
 - Dokumen: PDF & gambar maks 25 MB per file. Word / Excel / PowerPoint perlu disimpan sebagai PDF dulu.
 - Integrasi stagetimer.io & PIN hanya ada di server lokal.
+
+### Offline & sinyal venue
+
+- **Sinyal putus di tengah show**: layar terus menghitung dan menampilkan tanda OFFLINE. Perintah dari
+  controller yang sudah tersambung sebelumnya disimpan dan dikirim otomatis begitu sinyal kembali.
+- **Membuka halaman tanpa internet**: setelah pernah dibuka sekali, controller, layar & HP tetap bisa dibuka
+  (aplikasi disimpan di perangkat). Tampil salinan terakhir; dokumen, lirik & logo yang pernah tampil ikut tersimpan.
+- **Internet venue tidak bisa diandalkan sama sekali**: pakai server lokal (`start.command`, tanpa internet).
+  Di controller lokal buka **Pengaturan → Offline & online**, tempel link *Controller* versi online, lalu
+  **Ambil dari online**: rundown, pesan cepat, dokumen, lirik, logo & gaya layar ikut pindah.
+  **Kirim ke online** melakukan sebaliknya.
+- **Hapus ruang** (Pengaturan → Offline & online) menghapus seluruh isi ruang dari internet setelah show.
 
 ### Deploy ulang (pengembang)
 

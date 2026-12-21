@@ -74,6 +74,9 @@
         ST.databaseURL = cfg.databaseURL;
         var app = window.firebase.apps.length ? window.firebase.app() : window.firebase.initializeApp(cfg);
         db = app.database();
+        if ('serviceWorker' in navigator && location.protocol === 'https:') {
+          navigator.serviceWorker.register('/sw.js').catch(function () { /* abaikan */ });
+        }
       });
   }
 
@@ -231,6 +234,7 @@
         if (!synced && s.serverNow) ST.offset = s.serverNow - Date.now();
         setConnected(true);
         emit(s);
+        scheduleSweep();
       };
       es.addEventListener('ping', function () { lastSeen = Date.now(); });
       es.onerror = function () { setConnected(false); };
@@ -246,7 +250,11 @@
 
   // ---------- Online: Firebase Realtime Database ----------
   var raw = null;          // state ruang (sudah dirapikan)
+  var rawCached = false;   // true = dari salinan di perangkat (belum tersinkron dengan server)
   var fbOnline = false;
+  var wasOnline = false;
+  var dropped = false;
+  var saveCacheTimer = null;
   var counts = { display: 0, controller: 0, remote: 0 };
 
   function cloudState() {
@@ -276,12 +284,30 @@
     keepRoomInUrl(role === 'controller' || role === 'remote');
     if ((role === 'controller' || role === 'remote') && ST.room.key) ST.rememberRoom();
 
-    db.ref('.info/serverTimeOffset').on('value', function (snap) { ST.offset = +snap.val() || 0; });
+    // Salinan terakhir di perangkat: layar & controller tetap tampil walau dibuka ulang saat sinyal putus.
+    var cacheName = 'st_cache_' + R;
+    ST.offset = +ls('st_offset') || 0;
+    try {
+      var cached = JSON.parse(ls(cacheName) || 'null');
+      if (cached) { raw = E.normalize(cached, { cloud: true }); rawCached = true; emit(cloudState()); }
+    } catch (e) { /* abaikan */ }
+
+    db.ref('.info/serverTimeOffset').on('value', function (snap) {
+      ST.offset = +snap.val() || 0;
+      lsSet('st_offset', String(ST.offset));
+    });
 
     var presence = role === 'preview' || role === 'home' ? null : db.ref('rooms/' + R + '/p').push();
     db.ref('.info/connected').on('value', function (snap) {
       var on = fbOnline = !!snap.val();
-      setConnected(on && !!raw);
+      setConnected(on && !!raw && !rawCached);
+      var loud = role === 'controller' || role === 'remote';
+      if (loud && !on && wasOnline) {
+        dropped = true;
+        ST.toast('Sinyal internet putus — timer di layar tetap berjalan. Perubahan dikirim otomatis saat sinyal kembali.', 'err');
+      }
+      if (loud && on && dropped) { dropped = false; ST.toast('Tersambung lagi — perubahan sudah dikirim'); }
+      if (on) wasOnline = true;
       if (on && presence) {
         presence.onDisconnect().remove();
         presence.set(role === 'controller' || role === 'remote' || role === 'display' ? role : 'other');
@@ -294,22 +320,29 @@
       if (raw) emit(cloudState());
     });
 
-    var missingTimer = null;
+    var missing = false, missingTimer = null;
     db.ref('rooms/' + R + '/s').on('value', function (snap) {
       var v = snap.val();
       if (!v) {
-        // Bisa terjadi sesaat saat cache kosong; pastikan dulu sebelum menyatakan ruang tidak ada.
+        // Server menyatakan ruang kosong: tunggu sebentar, lalu anggap ruang sudah dihapus.
+        missing = true;
         clearTimeout(missingTimer);
         missingTimer = setTimeout(function () {
-          if (raw) return;
+          if (!missing) return;
+          lsSet(cacheName, '');
           if (ls('st_room') === R) ST.forgetRoom();
-          ST.block('Ruang show tidak ditemukan', 'Link ini sudah tidak berlaku. Minta link terbaru dari controller FOH.');
-        }, 4000);
+          ST.block('Ruang show tidak ditemukan', 'Ruang ini sudah dihapus atau link tidak berlaku. Minta link terbaru dari controller FOH.');
+        }, 3000);
         return;
       }
+      missing = false;
       raw = E.normalize(v, { cloud: true });
+      rawCached = false;
       setConnected(fbOnline);
       emit(cloudState());
+      clearTimeout(saveCacheTimer);
+      scheduleSweep();
+      saveCacheTimer = setTimeout(function () { try { localStorage.setItem(cacheName, JSON.stringify(v)); } catch (e) { /* penuh */ } }, 600);
     }, function (err) {
       ST.block('Tidak bisa membuka ruang', (err && err.message) || 'Akses ditolak');
     });
@@ -375,6 +408,7 @@
     if (!db || !ST.room.id) return fail('Belum terhubung ke ruang show', silent);
     if (!ST.room.key) return fail('Link ini hanya untuk melihat. Minta link controller / HP dari FOH.', silent);
     if (!raw) return fail('Belum terhubung — tunggu sebentar', silent);
+    if (rawCached) return fail('Offline — perangkat ini belum tersinkron dengan ruang. Perubahan bisa dikirim setelah sinyal kembali.', silent);
     var S = clean(raw);
     var r = E.exec(S, action, params || {}, from, { now: ST.now(), cloud: true });
     if (!r.ok) return fail(r.error, silent);
@@ -441,7 +475,7 @@
   }
 
   /** Upload ke ruang online. onProgress(0..1). Hasil: { ok, error? } */
-  ST.uploadCloud = function (file, onProgress) {
+  ST.uploadCloud = function (file, onProgress, logoSlot) {
     var ext = String(file.name.split('.').pop() || '').toLowerCase();
     var t = CLOUD_TYPES[ext];
     if (!t) {
@@ -452,6 +486,7 @@
     if (file.size > CLOUD_MAX) return Promise.resolve({ ok: false, error: file.name + ' terlalu besar untuk versi online (maks ' + ST.cloudMaxMb + ' MB). Perkecil PDF-nya, atau pakai server lokal.' });
     if (!file.size) return Promise.resolve({ ok: false, error: 'File kosong' });
     if (!db || !ST.room.key) return Promise.resolve({ ok: false, error: 'Tidak punya akses kontrol' });
+    if (rawCached || !fbOnline) return Promise.resolve({ ok: false, error: 'Upload butuh sinyal internet — coba lagi saat online' });
     var R = ST.room.id;
     var id = E.uid() + E.uid();
     return readFile(file).then(function (buf) {
@@ -465,6 +500,7 @@
         return db.ref().update(upd).then(function () { i++; if (onProgress) onProgress(i / n); return next(); });
       }
       return next().then(function () {
+        if (logoSlot) return cloudExec('logo_set', { slot: logoSlot, id: id, mime: file.type || t[1], size: file.size, chunks: n }, ST.from, true);
         return cloudExec('doc_add', { id: id, name: file.name, kind: t[0], mime: file.type || t[1], size: file.size, chunks: n }, ST.from, true);
       });
     }).then(function (r) {
@@ -479,21 +515,142 @@
     });
   };
 
-  var urlCache = {};
-  /** URL file dokumen untuk ditampilkan (Promise). */
+  // ═════════════════════════ File dokumen & logo ═════════════════════════
+  var urlCache = {};   // idFile → Promise<URL>
+  var urlDone = {};    // idFile → URL yang sudah jadi
+  var FILE_CACHE = 'st-files-v1';
+  function fileKey(fid) { return '/__stfile/' + ST.room.id + '/' + fid; }
+  function cacheGet(fid) {
+    if (!window.caches) return Promise.resolve(null);
+    return caches.open(FILE_CACHE)
+      .then(function (c) { return c.match(fileKey(fid)); })
+      .then(function (r) { return r ? r.blob() : null; })
+      .catch(function () { return null; });
+  }
+  function cachePut(fid, blob) {
+    if (!window.caches) return;
+    caches.open(FILE_CACHE).then(function (c) {
+      return c.put(fileKey(fid), new Response(blob, { headers: { 'Content-Type': blob.type || 'application/octet-stream' } }));
+    }).catch(function () { /* penyimpanan penuh */ });
+  }
+
+  /** URL file dokumen / logo untuk ditampilkan (Promise). Versi online: disimpan juga di perangkat untuk dipakai offline. */
   ST.docUrl = function (doc) {
-    if (ST.mode !== 'cloud') return Promise.resolve('/media/' + encodeURIComponent(doc.file));
-    if (urlCache[doc.id]) return urlCache[doc.id];
-    var p = db.ref('rooms/' + ST.room.id + '/f/' + (doc.file || doc.id)).once('value').then(function (snap) {
-      var parts = E.toArray(snap.val()) || [];
-      if (!parts.length || (doc.chunks && parts.length !== doc.chunks)) throw new Error('File belum lengkap atau sudah dihapus');
-      var bins = parts.map(fromB64);
-      var type = doc.mime || (doc.kind === 'pdf' ? 'application/pdf' : 'image/jpeg');
-      return URL.createObjectURL(new Blob(bins, { type: type }));
+    var fid = doc.file || doc.id;
+    if (ST.mode !== 'cloud') {
+      var u = '/media/' + encodeURIComponent(doc.file);
+      urlDone[fid] = u;
+      urlCache[fid] = Promise.resolve(u);
+      return urlCache[fid];
+    }
+    if (urlCache[fid]) return urlCache[fid];
+    var type = doc.mime || (doc.kind === 'pdf' ? 'application/pdf' : 'image/png');
+    var p = cacheGet(fid).then(function (blob) {
+      if (blob && blob.size) return blob;
+      if (!db) throw new Error('Offline');
+      return db.ref('rooms/' + ST.room.id + '/f/' + fid).once('value').then(function (snap) {
+        var parts = E.toArray(snap.val()) || [];
+        if (!parts.length || (doc.chunks && parts.length !== doc.chunks)) throw new Error('File belum lengkap atau sudah dihapus');
+        var b = new Blob(parts.map(fromB64), { type: type });
+        cachePut(fid, b);
+        return b;
+      });
+    }).then(function (blob) {
+      var url = URL.createObjectURL(blob.type ? blob : new Blob([blob], { type: type }));
+      urlDone[fid] = url;
+      return url;
     });
-    urlCache[doc.id] = p;
-    p.then(null, function () { delete urlCache[doc.id]; });
+    urlCache[fid] = p;
+    p.then(null, function () { delete urlCache[fid]; });
     return p;
+  };
+
+  // Lepaskan memori untuk file yang sudah dihapus dari daftar.
+  var sweepTimer = null;
+  function scheduleSweep() {
+    clearTimeout(sweepTimer);
+    sweepTimer = setTimeout(sweepFiles, 1500);
+  }
+  function sweepFiles() {
+    var s = ST.state;
+    if (!s || rawCached) return;
+    var live = {};
+    (s.docs || []).forEach(function (d) { if (d.kind !== 'text') live[d.file || d.id] = 1; });
+    var logos = s.logos || {};
+    Object.keys(logos).forEach(function (k) { if (logos[k]) live[logos[k].file || logos[k].id] = 1; });
+    Object.keys(urlCache).forEach(function (fid) {
+      if (live[fid]) return;
+      var u = urlDone[fid];
+      if (u) {
+        if (window.STDoc && window.STDoc.forget) window.STDoc.forget(u);
+        if (u.indexOf('blob:') === 0) { try { URL.revokeObjectURL(u); } catch (e) { /* abaikan */ } }
+      }
+      delete urlCache[fid];
+      delete urlDone[fid];
+    });
+    if (ST.mode === 'cloud' && window.caches) {
+      var pre = location.origin + '/__stfile/' + ST.room.id + '/';
+      caches.open(FILE_CACHE).then(function (c) {
+        return c.keys().then(function (keys) {
+          keys.forEach(function (req) { if (req.url.indexOf(pre) === 0 && !live[req.url.slice(pre.length)]) c.delete(req); });
+        });
+      }).catch(function () { /* abaikan */ });
+    }
+  }
+
+  /** Unggah logo acara / tim. Gambar diperkecil dulu (maks 1200 px, PNG). */
+  ST.uploadLogo = function (slot, file) {
+    return shrinkImage(file, 1200).then(function (blob) {
+      if (ST.mode === 'cloud') {
+        var f;
+        try { f = new File([blob], 'logo.png', { type: 'image/png' }); } catch (e) { f = blob; f.name = 'logo.png'; }
+        return ST.uploadCloud(f, null, slot);
+      }
+      function send(retried) {
+        return fetch('/api/upload?purpose=logo&name=logo.png&slot=' + encodeURIComponent(slot), {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/octet-stream' }, ST.pinHeader()),
+          body: blob
+        }).then(function (r) {
+          if (r.status === 401 && !retried && ST.askPin()) return send(true);
+          return r.json();
+        });
+      }
+      return send(false);
+    }).catch(function (e) { return { ok: false, error: (e && e.message) || 'Upload logo gagal' }; });
+  };
+  function shrinkImage(file, max) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth || 1000, h = img.naturalHeight || 1000;
+        var sc = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * sc));
+        c.height = Math.max(1, Math.round(h * sc));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { if (b) resolve(b); else reject(new Error('Gambar tidak bisa diproses')); }, 'image/png');
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('File bukan gambar yang bisa dibuka')); };
+      img.src = url;
+    });
+  }
+
+  /** Hapus ruang online beserta semua filenya (membebaskan penyimpanan). */
+  ST.deleteRoom = function () {
+    if (ST.mode !== 'cloud' || !db || !ST.room.key) return Promise.resolve({ ok: false, error: 'Tidak punya akses' });
+    var R = ST.room.id, upd = {};
+    upd['rooms/' + R + '/s'] = null;
+    upd['rooms/' + R + '/f'] = null;
+    upd['proof/' + R] = proof();
+    return db.ref().update(upd).then(function () {
+      lsSet('st_cache_' + R, '');
+      ST.forgetRoom();
+      if (window.caches) caches.delete(FILE_CACHE).catch(function () { /* abaikan */ });
+      return { ok: true };
+    }, function (e) { return { ok: false, error: (e && e.message) || 'Gagal menghapus' }; });
   };
 
   // ═════════════════════════ Notifikasi kecil ═════════════════════════

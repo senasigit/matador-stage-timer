@@ -38,6 +38,9 @@
   <symbol id="i-onair" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 0 0 0 18c1.4 0 2-1 2-2 0-1.4-1.2-1.6-1.2-3 0-1.1.9-2 2-2H17a4 4 0 0 0 4-4c0-3.9-4-7-9-7z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7.2" r="1.2" fill="currentColor"/><circle cx="15" cy="7.6" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-lyric" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></symbol>
+  <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M3 3l18 18M8.5 16.4a5 5 0 0 1 7 0M5 12.9a10 10 0 0 1 4.2-2.6M14.8 10.3A10 10 0 0 1 19 12.9M2 9.3a15 15 0 0 1 4.3-2.8M11 5.1A15 15 0 0 1 22 9.3"/><circle cx="12" cy="20" r=".8" fill="currentColor"/></symbol>
   <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor"/></symbol>
 </svg>
 
@@ -56,6 +59,7 @@
     <button class="btn sm icon" id="btnSettings" title="Pengaturan" aria-label="Pengaturan"><svg class="ic"><use href="#i-settings"/></svg></button>
   </div>
 </header>
+<div class="offbar" id="offBar" hidden><svg class="ic"><use href="#i-wifi-off"/></svg><span id="offText">Offline</span></div>
 
 <main class="layout">
   <section class="col">
@@ -131,8 +135,9 @@
     <div class="card docs" id="docsCard">
       <h2>Dokumen &amp; presentasi
         <span class="h-actions">
+          <button class="btn sm" id="btnLyric" title="Tulis lirik lagu / teks baru"><svg class="ic"><use href="#i-lyric"/></svg>Buat lirik</button>
           <label class="btn sm" for="fileIn"><svg class="ic"><use href="#i-upload"/></svg>Upload</label>
-          <input type="file" id="fileIn" hidden multiple accept=".pdf,.ppt,.pptx,.pps,.ppsx,.key,.odp,.doc,.docx,.rtf,.odt,.pages,.xls,.xlsx,.ods,.numbers,.png,.jpg,.jpeg,.webp,.gif">
+          <input type="file" id="fileIn" hidden multiple accept=".pdf,.ppt,.pptx,.pps,.ppsx,.key,.odp,.doc,.docx,.rtf,.odt,.pages,.xls,.xlsx,.ods,.numbers,.png,.jpg,.jpeg,.webp,.gif,.txt">
         </span>
       </h2>
       <div class="doc-live" id="docLive" hidden>
@@ -152,16 +157,17 @@
         </div>
       </div>
       <ul class="doc-list" id="docList"></ul>
+      <div class="doc-foot" id="docFoot" hidden><span id="docUsage"></span><button class="btn sm ghost danger" id="btnDocClear"><svg class="ic"><use href="#i-trash"/></svg>Hapus semua</button></div>
       <div class="upl" id="upl" hidden><div class="upl-bar"><i id="uplBar"></i></div><span id="uplText"></span></div>
       <div class="drop" id="drop">
         <svg class="ic"><use href="#i-upload"/></svg>
-        <div><b>Tarik file ke sini</b> atau klik Upload<br><span>PDF · PowerPoint · Word · Excel · gambar</span></div>
+        <div><b>Tarik file ke sini</b> atau klik Upload<br><span>PDF · PowerPoint · Word · Excel · gambar · lirik .txt</span></div>
       </div>
     </div>
 
     <!-- LAYAR -->
     <div class="card screen">
-      <h2>Layar panggung</h2>
+      <h2>Layar panggung <span class="h-actions"><button class="btn sm" id="btnStyle" title="Warna, ukuran angka, bingkai, logo, jam"><svg class="ic"><use href="#i-palette"/></svg>Gaya tampilan</button></span></h2>
       <div class="field-row">
         <span class="lbl">Mode</span>
         <div class="seg" id="segTheme">
@@ -236,6 +242,102 @@
   </form>
 </dialog>
 
+<!-- Dialog: lirik lagu -->
+<dialog class="dlg wide" id="dlgLyric">
+  <form id="formLyric" autocomplete="off">
+    <div class="dlg-head"><h3 id="dlgLyricTitle">Lirik baru</h3><button type="button" class="btn sm icon ghost" data-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <label class="fld"><span>Judul lagu / nama teks</span><input type="text" name="name" maxlength="120" placeholder="mis. Indonesia Raya"></label>
+    <label class="fld"><span>Lirik <em>— pisahkan tiap slide dengan <b>baris kosong</b> atau baris <b>---</b></em></span>
+      <textarea name="text" rows="14" maxlength="30000" placeholder="Baris pertama bait 1&#10;baris kedua bait 1&#10;&#10;Baris pertama bait 2&#10;baris kedua bait 2"></textarea></label>
+    <div class="lyr-info" id="lyrInfo"></div>
+    <div class="dlg-foot">
+      <label class="btn ghost" for="lyrFile" title="Isi dari file .txt"><svg class="ic"><use href="#i-upload"/></svg>Buka .txt</label>
+      <input type="file" id="lyrFile" hidden accept=".txt,text/plain">
+      <span class="spacer"></span>
+      <button type="button" class="btn" data-close>Batal</button>
+      <button type="submit" class="btn" value="save">Simpan</button>
+      <button type="submit" class="btn primary" value="show">Simpan &amp; tampilkan</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Dialog: gaya tampilan layar -->
+<dialog class="dlg wide style-dlg" id="dlgStyle">
+  <div class="dlg-head"><h3>Gaya tampilan layar</h3><button type="button" class="btn sm icon ghost" data-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <div class="style-grid">
+    <div class="style-preview">
+      <div class="preview" id="stylePreview"><iframe src="about:blank" title="Preview gaya" tabindex="-1"></iframe></div>
+      <p class="hint-line">Perubahan langsung tampil di semua layar panggung.</p>
+      <div class="style-sec">
+        <h4>Logo &amp; nama</h4>
+        <label class="fld"><span>Nama acara (kiri atas)</span><input type="text" id="sBrand" maxlength="40" placeholder="mis. MATADOR TV"></label>
+        <div class="logo-row" data-slot="event">
+          <div class="logo-box" id="logoEventBox"><span>Belum ada logo</span></div>
+          <div class="logo-acts">
+            <b>Logo acara</b>
+            <div><label class="btn sm" for="logoEventIn"><svg class="ic"><use href="#i-upload"/></svg>Upload</label>
+            <button class="btn sm ghost danger" data-logo-del="event">Hapus</button></div>
+          </div>
+          <input type="file" id="logoEventIn" hidden accept="image/*,.svg" data-logo-in="event">
+        </div>
+        <label class="fld"><span>Nama tim show (kanan atas)</span><input type="text" id="sTeam" maxlength="40" placeholder="mis. TIM PRODUKSI"></label>
+        <div class="logo-row" data-slot="team">
+          <div class="logo-box" id="logoTeamBox"><span>Belum ada logo</span></div>
+          <div class="logo-acts">
+            <b>Logo tim</b>
+            <div><label class="btn sm" for="logoTeamIn"><svg class="ic"><use href="#i-upload"/></svg>Upload</label>
+            <button class="btn sm ghost danger" data-logo-del="team">Hapus</button></div>
+          </div>
+          <input type="file" id="logoTeamIn" hidden accept="image/*,.svg" data-logo-in="team">
+        </div>
+        <div class="rng"><span>Ukuran logo</span><input type="range" min="40" max="250" step="10" data-s="logoScale"><b data-v="logoScale"></b></div>
+      </div>
+    </div>
+
+    <div class="style-opts">
+      <div class="style-sec">
+        <h4>Angka timer</h4>
+        <div class="clr-row"><span>Warna angka</span><input type="color" data-c="digitColor"><label class="check"><input type="checkbox" data-auto="digitColor"> Otomatis</label></div>
+        <div class="rng"><span>Ukuran angka</span><input type="range" min="30" max="100" step="5" data-s="digitScale"><b data-v="digitScale"></b></div>
+        <div class="clr-row"><span>Ketebalan</span><div class="seg" id="segWeight"><button data-v="bold">Tebal</button><button data-v="normal">Normal</button></div></div>
+        <div class="clr-row"><span><i class="sw y"></i>Warna kuning</span><input type="color" data-c="warnColor"><label class="check"><input type="checkbox" data-auto="warnColor"> Bawaan</label></div>
+        <div class="clr-row"><span><i class="sw r"></i>Warna merah</span><input type="color" data-c="dangerColor"><label class="check"><input type="checkbox" data-auto="dangerColor"> Bawaan</label></div>
+      </div>
+      <div class="style-sec">
+        <h4>Teks &amp; latar</h4>
+        <div class="clr-row"><span>Warna teks</span><input type="color" data-c="textColor"><label class="check"><input type="checkbox" data-auto="textColor"> Ikut siang/malam</label></div>
+        <div class="clr-row"><span>Warna latar</span><input type="color" data-c="bgColor"><label class="check"><input type="checkbox" data-auto="bgColor"> Ikut siang/malam</label></div>
+      </div>
+      <div class="style-sec">
+        <h4>Bingkai</h4>
+        <div class="clr-row"><span>Jenis</span><div class="seg" id="segFrame"><button data-v="none">Tanpa</button><button data-v="solid">Warna tetap</button><button data-v="phase" title="Hijau saat jalan, kuning, merah saat waktu hampir habis">Ikut status</button></div></div>
+        <div class="clr-row" id="frameColorRow"><span>Warna bingkai</span><input type="color" data-c="frameColor"></div>
+        <div class="rng"><span>Tebal bingkai</span><input type="range" min="1" max="20" step="1" data-s="frameWidth"><b data-v="frameWidth"></b></div>
+      </div>
+      <div class="style-sec">
+        <h4>Jam realtime</h4>
+        <div class="checks-row">
+          <label class="check"><input type="checkbox" data-b="showClock"> Tampilkan jam</label>
+          <label class="check"><input type="checkbox" data-b="clockSeconds"> Detik</label>
+          <label class="check"><input type="checkbox" data-b="clockTz"> Label zona (WIB)</label>
+        </div>
+        <div class="clr-row"><span>Format</span><div class="seg" id="segH12"><button data-v="0">24 jam</button><button data-v="1">12 jam</button></div></div>
+        <div class="rng"><span>Ukuran jam</span><input type="range" min="40" max="250" step="10" data-s="clockScale"><b data-v="clockScale"></b></div>
+        <div class="clr-row"><span>Warna jam</span><input type="color" data-c="clockColor"><label class="check"><input type="checkbox" data-auto="clockColor"> Otomatis</label></div>
+        <label class="fld"><span>Zona waktu</span><select id="sTz"></select></label>
+        <div class="clr-row offset-row"><span>Koreksi jam</span>
+          <div class="offset"><button class="btn sm" data-off="-60">−1 mnt</button><button class="btn sm" data-off="-1">−1 dtk</button>
+          <b id="offVal">0 dtk</b>
+          <button class="btn sm" data-off="1">+1 dtk</button><button class="btn sm" data-off="60">+1 mnt</button>
+          <button class="btn sm ghost" data-off="0">Nol</button></div>
+        </div>
+        <p class="hint-line">Koreksi dipakai bila jam venue / jam siaran berbeda beberapa detik dari jam internet.</p>
+      </div>
+    </div>
+  </div>
+  <div class="dlg-foot"><button class="btn ghost" id="styleReset">Kembalikan gaya bawaan</button><span class="spacer"></span><button class="btn primary" data-close>Selesai</button></div>
+</dialog>
+
 <!-- Dialog: hubungkan perangkat -->
 <dialog class="dlg wide" id="dlgConnect">
   <div class="dlg-head"><h3>Hubungkan perangkat</h3><button type="button" class="btn sm icon ghost" data-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button></div>
@@ -270,16 +372,11 @@
     <button data-tab="umum" class="on">Umum</button>
     <button data-tab="qlab">QLab &amp; API</button>
     <button data-tab="st">stagetimer.io</button>
+    <button data-tab="sync">Offline &amp; online</button>
   </div>
 
   <section data-pane="umum">
-    <div class="grid2">
-      <label class="fld"><span>Nama acara (tampil di layar)</span><input type="text" id="setBrand" maxlength="40"></label>
-      <label class="fld"><span>Format jam</span>
-        <select id="setH12"><option value="0">24 jam (21:30)</option><option value="1">12 jam (9:30 PM)</option></select>
-      </label>
-    </div>
-    <label class="fld"><span>Zona waktu jam (waktu nyata sesuai lokasi)</span><select id="setTz"></select></label>
+    <p class="note">Nama acara, logo, warna, bingkai, dan jam diatur di <b>Layar panggung → Gaya tampilan</b>.</p>
     <label class="fld"><span>Pesan cepat <em>(satu per baris)</em></span><textarea id="setPresets" rows="6"></textarea></label>
     <label class="check"><input type="checkbox" id="setRemote"> HP boleh mengontrol timer &amp; dokumen (bila dimatikan, HP hanya bisa kirim pesan)</label>
     <div class="dlg-foot"><span class="spacer"></span><button class="btn primary" id="saveUmum">Simpan</button></div>
@@ -311,6 +408,29 @@
     </div>
     <div class="st-status" id="stStatus"></div>
     <div class="dlg-foot"><button class="btn" id="stTest">Tes koneksi</button><span class="spacer"></span><button class="btn primary" id="stSave">Simpan</button></div>
+  </section>
+
+  <section data-pane="sync" hidden>
+    <div id="syncLocal">
+      <p class="note">Versi <b>server lokal</b> ini berjalan <b>tanpa internet</b>: laptop FOH, layar, dan HP cukup tersambung ke Wi-Fi / LAN / router yang sama. Cocok saat sinyal venue putus atau lambat.</p>
+      <p class="hint-line">Sudah menyiapkan show di versi online? Tempel <b>link Controller</b> versi online (menu <i>Hubungkan HP → Controller lain</i>), lalu ambil semua isinya ke sini — rundown, pesan cepat, dokumen, lirik, logo, dan gaya layar. Bisa juga sebaliknya.</p>
+      <label class="fld"><span>Link controller versi online</span><input type="text" id="syncLink" placeholder="https://…/controller#r=…&amp;k=…" autocomplete="off" spellcheck="false"></label>
+      <div class="st-status" id="syncStatus"></div>
+      <div class="dlg-foot">
+        <button class="btn" id="syncPush" title="Timpa isi ruang online dengan isi server lokal ini"><svg class="ic"><use href="#i-upload"/></svg>Kirim ke online</button>
+        <span class="spacer"></span>
+        <button class="btn primary" id="syncPull" title="Timpa isi server lokal dengan isi ruang online"><svg class="ic"><use href="#i-down"/></svg>Ambil dari online</button>
+      </div>
+    </div>
+    <div id="syncCloud" hidden>
+      <p class="note">Versi online <b>tetap jalan saat sinyal putus</b>: timer di layar terus menghitung, halaman bisa dibuka ulang tanpa internet (setelah pernah dibuka sekali), dan dokumen / lirik / logo yang sudah pernah tampil disimpan di perangkat. Perubahan dari controller dikirim otomatis begitu sinyal kembali.</p>
+      <p class="hint-line">Kalau internet venue benar-benar tidak bisa diandalkan, pakai <b>versi server lokal</b> (<code>start.command</code> di laptop FOH, tanpa internet). Di sana buka <i>Pengaturan → Offline &amp; online</i>, tempel link di bawah, lalu klik <b>Ambil dari online</b> — semua isi show ikut pindah.</p>
+      <div class="url-row sync-link"><code id="syncCtrlLink"></code><button class="btn sm" id="syncCopy"><svg class="ic"><use href="#i-copy"/></svg>Salin link controller</button></div>
+      <div class="danger-zone">
+        <div><b>Hapus ruang online</b><br><span>Menghapus rundown, dokumen, lirik, dan logo di ruang ini dari internet. Link lama tidak bisa dipakai lagi.</span></div>
+        <button class="btn danger" id="roomDelete"><svg class="ic"><use href="#i-trash"/></svg>Hapus ruang</button>
+      </div>
+    </div>
   </section>
 </dialog>
 

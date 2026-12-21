@@ -170,7 +170,7 @@
     var cur = s.media && s.media.docId;
     var sel = $('dSelect');
     var opts = '<option value="">— pilih dokumen —</option>' + docs.map(function (d) {
-      return '<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>';
+      return '<option value="' + esc(d.id) + '">' + (d.kind === 'text' ? '♪ ' : '') + esc(d.name) + '</option>';
     }).join('');
     if (sel.dataset.opts !== opts) { sel.innerHTML = opts; sel.dataset.opts = opts; }
     sel.value = cur && docs.some(function (d) { return d.id === cur; }) ? cur : '';
@@ -187,7 +187,7 @@
     if (!S) return;
     var now = ST.now(), tz = ST.tz();
     var v = C.computeView(S, now, tz);
-    $('mClock').textContent = C.formatClock(now, tz, S.display.hour12, true) + ' ' + C.tzLabel(tz);
+    $('mClock').textContent = C.formatClock(C.wallNow(S, now), tz, S.display.hour12, true) + ' ' + C.tzLabel(tz);
     $('mTitle').textContent = v.timer ? v.timer.title : 'Belum ada timer';
     var t = $('mTime');
     if (t.textContent !== v.text) t.textContent = v.text;

@@ -143,6 +143,14 @@
     return null;
   }
 
+  /** Koreksi jam (detik → ms) agar sama dengan jam house / OB van. */
+  function clockOffset(state) {
+    var o = state && state.display ? +state.display.clockOffset : 0;
+    return isFinite(o) ? o * 1000 : 0;
+  }
+  /** Waktu "jam dinding" yang ditampilkan (waktu nyata + koreksi). */
+  function wallNow(state, now) { return now + clockOffset(state); }
+
   function effectiveTz(state) {
     return (state && state.display && state.display.timezone) || (state && state.serverTz) || '';
   }
@@ -180,12 +188,13 @@
     var remaining;
 
     if (t.mode === 'tod') {
-      var tgt = todTarget(t.target, tz, now);
+      var off = clockOffset(state);
+      var tgt = todTarget(t.target, tz, now + off);
       v.live = true;
       v.running = tgt != null;
       total = 0;
-      remaining = tgt == null ? 0 : tgt + adjust - now;
-      v.endsAt = tgt == null ? null : tgt + adjust;
+      remaining = tgt == null ? 0 : tgt + adjust - (now + off);
+      v.endsAt = tgt == null ? null : tgt + adjust - off;
     } else {
       total = Math.max(0, (t.duration || 0) * 1000 + adjust);
       remaining = total - elapsed;
@@ -229,6 +238,8 @@
     parseDuration: parseDuration,
     effectiveTz: effectiveTz,
     isDay: isDay,
+    clockOffset: clockOffset,
+    wallNow: wallNow,
     computeView: computeView
   };
 });

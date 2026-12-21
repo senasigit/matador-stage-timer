@@ -93,15 +93,32 @@ const SERVER_ACTIONS = {
   bridge_test() { bridgeTest(); },
 };
 
+function removeAssetFiles(d) {
+  for (const f of new Set([d.src, d.file].filter(Boolean))) fs.unlink(path.join(MEDIA_DIR, path.basename(f)), () => {});
+}
+
+// Hapus file di data/media yang tidak lagi dipakai dokumen/logo (mis. sisa upload lama).
+function cleanOrphans() {
+  let files;
+  try { files = fs.readdirSync(MEDIA_DIR); } catch (e) { return; }
+  const keep = new Set();
+  for (const d of state.docs) { if (d.src) keep.add(d.src); if (d.file) keep.add(d.file); }
+  for (const k of Engine.LOGO_SLOTS) { const a = state.logos[k]; if (a) { keep.add(a.src); keep.add(a.file); } }
+  let n = 0;
+  for (const f of files) {
+    if (keep.has(f) || f.startsWith('.')) continue;
+    try { fs.unlinkSync(path.join(MEDIA_DIR, f)); n++; } catch (e) { /* abaikan */ }
+  }
+  if (n) console.log(`[dokumen] ${n} file lama yang tidak dipakai dihapus dari data/media`);
+}
+
 function exec(action, params, from) {
   const p = params && typeof params === 'object' ? params : {};
   const r = Engine.exec(state, action, p, from, { now: Date.now(), extra: SERVER_ACTIONS });
   if (!r.ok) return { ok: false, error: r.error };
   broadcast();
   scheduleSave();
-  for (const d of r.removedDocs) {
-    for (const f of new Set([d.src, d.file].filter(Boolean))) fs.unlink(path.join(MEDIA_DIR, path.basename(f)), () => {});
-  }
+  for (const d of r.removedDocs) removeAssetFiles(d);
   if (isExternal(r.name)) {
     const extra = r.name === 'message' ? ' "' + state.message.text + '"' : '';
     console.log(`[${new Date().toLocaleTimeString('id-ID')}] ${from.padEnd(4)} → ${r.name}${extra}`);
@@ -130,11 +147,16 @@ function publicState() {
     message: state.message,
     presets: state.presets,
     display: state.display,
-    docs: state.docs.map(d => ({
-      id: d.id, name: d.name, kind: d.kind, file: d.file, pages: d.pages,
+    docs: state.docs.map(d => Object.assign({
+      id: d.id, name: d.name, kind: d.kind, file: d.file, mime: d.mime, pages: d.pages,
       size: d.size, status: d.status, error: d.error,
-    })),
+    }, d.kind === 'text' ? { text: d.text } : {})),
     media: state.media,
+    logos: {
+      event: state.logos.event && { id: state.logos.event.id, file: state.logos.event.file, mime: state.logos.event.mime, size: state.logos.event.size },
+      team: state.logos.team && { id: state.logos.team.id, file: state.logos.team.file, mime: state.logos.team.mime, size: state.logos.team.size },
+    },
+    sync: { linkSet: !!state.sync.link, room: linkRoom(state.sync.link), busy: onlineBusy },
     bridge: {
       enabled: b.enabled, roomId: b.roomId, apiKeySet: !!b.apiKey,
       status: bridgeStatus.state, statusText: bridgeStatus.text, statusAt: bridgeStatus.at,
@@ -472,6 +494,26 @@ async function handleApi(req, res, u, pathname) {
     return handleUpload(req, res, q);
   }
 
+  if (sub === 'online/pull' || sub === 'online/push') {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Gunakan POST' });
+    let body = {};
+    try { body = JSON.parse((await readBody(req)) || '{}'); } catch (e) { /* abaikan */ }
+    if (onlineBusy) return sendJson(res, 409, { ok: false, error: 'Masih memproses sinkron sebelumnya…' });
+    const link = String(body.link || '').trim() || state.sync.link;
+    onlineBusy = true;
+    broadcast();
+    try {
+      const data = sub === 'online/pull' ? await onlinePull(link) : await onlinePush(link);
+      return sendJson(res, 200, { ok: true, data });
+    } catch (e) {
+      console.warn('[online]', e.message);
+      return sendJson(res, 400, { ok: false, error: e.message });
+    } finally {
+      onlineBusy = false;
+      broadcast();
+    }
+  }
+
   if (sub === 'action') {
     if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Gunakan POST' });
     let body;
@@ -498,9 +540,200 @@ async function handleApi(req, res, u, pathname) {
 
 function commit() { state.rev++; broadcast(); scheduleSave(); }
 
+// ───────────────────────────── Sinkron dengan versi online (Firebase) ─────────────────────────────
+// Untuk venue tanpa internet: siapkan show di versi online, lalu "Ambil" ke server ini sebelum show.
+// Sebaliknya "Kirim" menyalin isi server ini ke ruang online.
+
+let onlineBusy = false;
+const CLOUD_CHUNK = 600 * 1024;
+const CLOUD_MAX = 25 * 1024 * 1024;
+const EXT_BY_MIME = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
+
+function parseRoomLink(link) {
+  let u;
+  try { u = new URL(String(link || '').trim()); } catch (e) { throw new Error('Tempel link controller dari versi online (https://…/controller#r=…&k=…)'); }
+  if (u.protocol !== 'https:') throw new Error('Link versi online harus diawali https://');
+  const h = new URLSearchParams(u.hash.replace(/^#/, ''));
+  const room = String(h.get('r') || u.searchParams.get('r') || '').toLowerCase();
+  const key = String(h.get('k') || u.searchParams.get('k') || '').toLowerCase();
+  if (!/^[a-z0-9]{8,32}$/.test(room)) throw new Error('Link tidak memuat ID ruang');
+  return { origin: u.origin, room, key: /^[a-z0-9]{16,64}$/.test(key) ? key : '' };
+}
+function linkRoom(link) { try { return link ? parseRoomLink(link).room : ''; } catch (e) { return ''; } }
+
+async function onlineDb(origin) {
+  let j;
+  try {
+    const r = await fetch(origin + '/__/firebase/init.json', { signal: AbortSignal.timeout(15000) });
+    j = await r.json();
+  } catch (e) {
+    throw new Error('Tidak bisa menghubungi versi online — cek koneksi internet laptop ini');
+  }
+  const db = j && (j.databaseURL || (j.projectId && `https://${j.projectId}-default-rtdb.asia-southeast1.firebasedatabase.app`));
+  if (!db || !/^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.(firebasedatabase\.app|firebaseio\.com)$/.test(db)) throw new Error('Alamat database versi online tidak dikenali');
+  return db;
+}
+
+async function rtdb(db, method, p, body, query) {
+  const r = await fetch(`${db}/${p}.json${query ? '?' + query : ''}`, {
+    method,
+    headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(120000),
+  });
+  const text = await r.text();
+  let j = null;
+  try { j = JSON.parse(text); } catch (e) { /* abaikan */ }
+  if (!r.ok) throw new Error(r.status === 401 ? 'Ditolak database online (kunci ruang salah?)' : (j && j.error) || 'HTTP ' + r.status);
+  return j;
+}
+
+async function onlinePull(link) {
+  const L = parseRoomLink(link);
+  const db = await onlineDb(L.origin);
+  const raw = await rtdb(db, 'GET', `rooms/${L.room}/s`);
+  if (!raw) throw new Error('Ruang online tidak ditemukan (mungkin sudah dihapus)');
+  const cs = Engine.normalize(raw, { cloud: true });
+  fs.mkdirSync(MEDIA_DIR, { recursive: true });
+
+  const download = async (asset, kind, prefix) => {
+    const parts = Engine.toArray(await rtdb(db, 'GET', `rooms/${L.room}/f/${asset.file || asset.id}`)) || [];
+    if (!parts.length) throw new Error('file kosong');
+    const buf = Buffer.concat(parts.map(b => Buffer.from(String(b), 'base64')));
+    const file = `${prefix}${uid()}.${EXT_BY_MIME[asset.mime] || (kind === 'pdf' ? 'pdf' : 'png')}`;
+    fs.writeFileSync(path.join(MEDIA_DIR, file), buf);
+    return { file, size: buf.length };
+  };
+
+  const docs = [];
+  const skipped = [];
+  for (const d of cs.docs) {
+    if (d.kind === 'text') { docs.push(d); continue; }
+    try {
+      const f = await download(d, d.kind, '');
+      docs.push(Object.assign({}, d, { src: f.file, file: f.file, size: f.size, chunks: 0, status: 'ready', error: '' }));
+    } catch (e) { skipped.push(d.name); }
+  }
+  const logos = { event: null, team: null };
+  for (const k of Engine.LOGO_SLOTS) {
+    const a = cs.logos[k];
+    if (!a) continue;
+    try {
+      const f = await download(a, 'image', 'logo-');
+      logos[k] = { id: a.id, file: f.file, src: f.file, mime: a.mime, size: f.size, chunks: 0 };
+    } catch (e) { skipped.push('logo ' + k); }
+  }
+
+  Object.assign(state, {
+    rundown: cs.rundown, currentId: cs.currentId, presets: cs.presets, docs, logos,
+    timer: { running: false, startedAt: 0, elapsed: 0, adjust: 0 },
+    message: Object.assign(cs.message, { visible: false }),
+    media: Object.assign(cs.media, { visible: false }),
+    display: Object.assign(cs.display, { flashAt: 0, flashCount: 0, blackout: false }),
+  });
+  state.sync.link = String(link).trim();
+  commit();
+  cleanOrphans();
+  console.log(`[online] diambil dari ruang ${L.room}: ${cs.rundown.length} timer, ${docs.length} dokumen`);
+  return { room: L.room, timers: cs.rundown.length, docs: docs.length, skipped };
+}
+
+async function onlinePush(link) {
+  const L = parseRoomLink(link);
+  if (!L.key) throw new Error('Pakai link CONTROLLER (yang memuat kunci k=…), bukan link layar');
+  const db = await onlineDb(L.origin);
+  const R = L.room;
+  if (!(await rtdb(db, 'GET', `rooms/${R}/s`, undefined, 'shallow=true'))) throw new Error('Ruang online tidak ditemukan');
+  const proof = () => ({ k: L.key, t: { '.sv': 'timestamp' } });
+  const before = Object.keys((await rtdb(db, 'GET', `rooms/${R}/f`, undefined, 'shallow=true')) || {});
+
+  const upload = async (file) => {
+    const buf = fs.readFileSync(path.join(MEDIA_DIR, path.basename(file)));
+    if (buf.length > CLOUD_MAX) throw new Error('terlalu besar');
+    const id = uid() + uid();
+    const n = Math.ceil(buf.length / CLOUD_CHUNK);
+    for (let i = 0; i < n; i++) {
+      await rtdb(db, 'PATCH', '', {
+        [`rooms/${R}/f/${id}/${i}`]: buf.subarray(i * CLOUD_CHUNK, (i + 1) * CLOUD_CHUNK).toString('base64'),
+        [`proof/${R}`]: proof(),
+      });
+    }
+    return { id, n, size: buf.length };
+  };
+
+  const docs = [];
+  const skipped = [];
+  for (const d of state.docs) {
+    if (d.kind === 'text') { docs.push(d); continue; }
+    if (d.status !== 'ready' || !d.file) { skipped.push(d.name); continue; }
+    try {
+      const u = await upload(d.file);
+      docs.push(Object.assign({}, d, { src: u.id, file: u.id, size: u.size, chunks: u.n,
+        mime: d.mime || (d.kind === 'pdf' ? 'application/pdf' : LOGO_MIME[path.extname(d.file).slice(1).toLowerCase()] || 'image/png') }));
+    } catch (e) { skipped.push(d.name); }
+  }
+  const logos = { event: null, team: null };
+  for (const k of Engine.LOGO_SLOTS) {
+    const a = state.logos[k];
+    if (!a) continue;
+    try {
+      const u = await upload(a.file);
+      logos[k] = { id: u.id, file: u.id, src: u.id, mime: a.mime, size: u.size, chunks: u.n };
+    } catch (e) { skipped.push('logo ' + k); }
+  }
+
+  const cs = JSON.parse(JSON.stringify(state));
+  delete cs.bridge;
+  delete cs.sync;
+  cs.docs = docs;
+  cs.logos = logos;
+  const upd = { [`rooms/${R}/s`]: cs, [`proof/${R}`]: proof() };
+  for (const id of before) upd[`rooms/${R}/f/${id}`] = null; // file lama ruang online diganti
+  await rtdb(db, 'PATCH', '', upd);
+  state.sync.link = String(link).trim();
+  scheduleSave();
+  console.log(`[online] dikirim ke ruang ${R}: ${state.rundown.length} timer, ${docs.length} dokumen`);
+  return { room: R, timers: state.rundown.length, docs: docs.length, skipped };
+}
+
+const LOGO_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+
+function readBuffer(req, limit) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', c => {
+      size += c.length;
+      if (size > limit) { reject(new Error('File terlalu besar')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+async function handleLogoUpload(req, res, q, ext) {
+  const slot = Engine.LOGO_SLOTS.includes(q.slot) ? q.slot : null;
+  if (!slot) { req.resume(); return sendJson(res, 400, { ok: false, error: 'Slot logo tidak valid' }); }
+  if (!LOGO_MIME[ext]) { req.resume(); return sendJson(res, 400, { ok: false, error: 'Logo harus berupa gambar PNG / JPG / WebP' }); }
+  let buf;
+  try { buf = await readBuffer(req, 8 * 1024 * 1024); } catch (e) { return sendJson(res, 413, { ok: false, error: 'Logo terlalu besar (maks 8 MB)' }); }
+  if (!buf.length) return sendJson(res, 400, { ok: false, error: 'File kosong' });
+  const id = uid();
+  const file = `logo-${id}.${ext}`;
+  fs.mkdirSync(MEDIA_DIR, { recursive: true });
+  fs.writeFileSync(path.join(MEDIA_DIR, file), buf);
+  const old = state.logos[slot];
+  state.logos[slot] = { id, file, src: file, mime: LOGO_MIME[ext], size: buf.length, chunks: 0 };
+  if (old) removeAssetFiles(old);
+  commit();
+  return sendJson(res, 200, { ok: true, data: { id } });
+}
+
 function handleUpload(req, res, q) {
   const name = path.basename(str(q.name || 'dokumen', 120).trim()) || 'dokumen';
   const ext = path.extname(name).slice(1).toLowerCase();
+  if (q.purpose === 'logo') return handleLogoUpload(req, res, q, ext);
   const kind = DOC_KIND[ext] || (OFFICE_EXT.includes(ext) ? 'office' : null);
   if (!kind) {
     req.resume();
@@ -688,6 +921,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`  ${line}`);
   console.log(`   Biarkan jendela ini terbuka selama show. Tekan Ctrl+C untuk berhenti.\n`);
   startOsc();
+  cleanOrphans();
 });
 
 function shutdown() {

@@ -32,11 +32,25 @@
   }
   loadInfo();
 
-  ST.onStatus(ok => {
+  let everOk = false, isOk = false;
+  function renderOffBar() {
+    const bar = $('offBar');
+    bar.hidden = isOk;
+    if (isOk) return;
+    $('offText').textContent = ST.mode === 'cloud'
+      ? (everOk ? 'Sinyal internet putus — timer di layar tetap berjalan. Perubahan dari sini dikirim otomatis saat sinyal kembali.'
+        : 'Belum tersambung ke internet — menampilkan salinan terakhir di perangkat ini. Menunggu sinyal…')
+      : 'Terputus dari server lokal — cek Wi-Fi / kabel LAN ke laptop FOH. Menyambung ulang…';
+  }
+  ST.ready.then(() => ST.onStatus(ok => {
+    isOk = !!ok;
+    if (ok) everOk = true;
     const c = $('conn');
     c.querySelector('.dot').className = 'dot' + (ok ? ' ok' : '');
-    c.querySelector('span').textContent = ok ? 'Terhubung' : 'Terputus — menyambung ulang…';
-  });
+    c.querySelector('span').textContent = ok ? 'Terhubung' : (ST.mode === 'cloud' ? 'Offline — menunggu sinyal…' : 'Terputus — menyambung ulang…');
+    if (ok || everOk) renderOffBar();
+  }));
+  setTimeout(() => { if (!isOk) renderOffBar(); }, 5000);
 
   ST.on(s => {
     S = s;
@@ -56,7 +70,7 @@
     if (mode === 'cloud' && (!ST.room.id || !ST.room.key)) { location.replace('/'); return; }
     ifr.src = ST.link('/display', false, '?preview=1');
     $('openDisplay').href = ST.link('/display', false);
-    if (mode === 'cloud') $('fileIn').setAttribute('accept', '.pdf,.png,.jpg,.jpeg,.webp,.gif');
+    if (mode === 'cloud') $('fileIn').setAttribute('accept', '.pdf,.png,.jpg,.jpeg,.webp,.gif,.txt');
   });
 
   // ───────── Render saat state berubah ─────────
@@ -71,6 +85,8 @@
     renderScreen();
     renderDocs();
     renderBridgeStatus();
+    if ($('dlgStyle').open) fillStyle();
+    if ($('dlgSettings').open) renderSync();
   }
 
   function setCount(id, n, label) {
@@ -244,7 +260,9 @@
   const metaAsked = {};
   let thumbKey = '';
 
-  function ftype(name) {
+  function ftype(d) {
+    if (d.kind === 'text') return ['txt', 'LIRIK'];
+    const name = d.name || '';
     const ext = (name.split('.').pop() || '').toLowerCase();
     if (['ppt', 'pptx', 'pps', 'ppsx', 'key', 'odp'].includes(ext)) return ['ppt', 'PPT'];
     if (['doc', 'docx', 'rtf', 'odt', 'pages'].includes(ext)) return ['doc', 'DOC'];
@@ -260,12 +278,13 @@
     const cur = list.find(d => d.id === m.docId);
 
     $('docList').innerHTML = list.map(d => {
-      const [cls, label] = ftype(d.name);
+      const [cls, label] = ftype(d);
       const active = cur && cur.id === d.id;
       const onair = active && m.visible;
       let meta;
       if (d.status === 'converting') meta = '<div class="dm busy">Mengonversi ke PDF…</div>';
       else if (d.status === 'error') meta = `<div class="dm err">${esc(d.error || 'Gagal diproses')}</div>`;
+      else if (d.kind === 'text') meta = `<div class="dm">Lirik · ${d.pages} slide</div>`;
       else meta = `<div class="dm">${d.kind === 'image' ? 'Gambar' : (d.pages ? d.pages + ' halaman' : 'PDF')} · ${sizeText(d.size)}</div>`;
       const showBtn = d.status === 'ready'
         ? (onair ? '<button class="btn sm on red" data-d="hide">Di layar</button>' : '<button class="btn sm" data-d="show">Tampilkan</button>')
@@ -273,7 +292,7 @@
       return `<li class="doc-item${active ? ' active' : ''}${onair ? ' onair' : ''}" data-id="${esc(d.id)}" title="Klik untuk memilih">
         <span class="ftype ${cls}">${label}</span>
         <div><div class="dn">${esc(d.name)}</div>${meta}</div>
-        <div class="da">${showBtn}<button class="ib" data-d="del" title="Hapus" aria-label="Hapus">${icon('trash')}</button></div>
+        <div class="da">${showBtn}${d.kind === 'text' ? `<button class="ib" data-d="edit" title="Edit lirik" aria-label="Edit lirik">${icon('edit')}</button>` : ''}<button class="ib" data-d="del" title="Hapus dari daftar" aria-label="Hapus">${icon('trash')}</button></div>
       </li>`;
     }).join('');
 
@@ -284,6 +303,11 @@
         ST.docUrl(d).then(url => STDoc.pageCount(url)).then(n => ST.send('doc_meta', { id: d.id, pages: n }, { silent: true }), () => { metaAsked[d.id] = false; });
       }
     });
+
+    // Jumlah file & memori terpakai
+    const bytes = list.reduce((a, d) => a + (d.kind === 'text' ? (d.text || '').length : (d.size || 0)), 0);
+    $('docFoot').hidden = !list.length;
+    $('docUsage').textContent = list.length ? `${list.length} item · ${sizeText(bytes)} terpakai` : '';
 
     const panel = $('docLive');
     panel.hidden = !cur;
@@ -315,10 +339,16 @@
   }
 
   function renderThumbs(doc, page) {
-    const key = [doc.id, page, doc.pages].join(':');
+    const key = [doc.id, page, doc.pages, doc.kind === 'text' ? doc.text : ''].join(':');
     if (key === thumbKey) return;
     thumbKey = key;
     if (doc.status !== 'ready') return;
+    if (doc.kind === 'text') {
+      const secs = STEngine.lyricSections(doc.text || '');
+      $('thCur').innerHTML = `<div class="lyrthumb">${esc(secs[page - 1] || '')}</div>`;
+      $('thNext').innerHTML = page < secs.length ? `<div class="lyrthumb">${esc(secs[page])}</div>` : '<span>Slide terakhir</span>';
+      return;
+    }
     drawThumb($('thCur'), doc, page);
     if (doc.kind === 'image') $('thNext').innerHTML = '<span>—</span>';
     else if (doc.pages && page >= doc.pages) $('thNext').innerHTML = '<span>Halaman terakhir</span>';
@@ -337,8 +367,70 @@
     if (!b) { if (doc && doc.status === 'ready') act('doc_select', { id }); return; }
     if (b.dataset.d === 'show') act('doc_show', { id });
     else if (b.dataset.d === 'hide') act('doc_hide');
-    else if (b.dataset.d === 'del' && confirm(`Hapus "${doc ? doc.name : 'dokumen'}" dari daftar?`)) act('doc_delete', { id });
+    else if (b.dataset.d === 'edit') openLyric(doc);
+    else if (b.dataset.d === 'del' && confirm(`Hapus "${doc ? doc.name : 'dokumen'}" dari daftar?${doc && doc.kind !== 'text' ? ' File-nya juga dihapus dari penyimpanan.' : ''}`)) act('doc_delete', { id });
   });
+  $('btnDocClear').addEventListener('click', () => {
+    const n = (S.docs || []).length;
+    if (n && confirm(`Hapus SEMUA ${n} dokumen, gambar & lirik dari daftar?\nFile-nya juga dihapus dari penyimpanan supaya memori lega.`)) {
+      act('doc_clear').then(r => { if (r && r.ok) ST.toast('Daftar dokumen dikosongkan'); });
+    }
+  });
+
+  // ───────── Lirik lagu ─────────
+  const formL = $('formLyric');
+  let lyricId = null;
+  function lyricInfo() {
+    const n = STEngine.lyricSections(formL.elements.text.value).length;
+    $('lyrInfo').textContent = n ? `${n} slide — tiap slide tampil satu per satu di layar (Page Down / clicker untuk lanjut)` : '';
+  }
+  function openLyric(doc, preset) {
+    lyricId = doc ? doc.id : null;
+    $('dlgLyricTitle').textContent = doc ? 'Edit lirik' : 'Lirik baru';
+    formL.elements.name.value = doc ? doc.name : (preset && preset.name) || '';
+    formL.elements.text.value = doc ? (doc.text || '') : (preset && preset.text) || '';
+    lyricInfo();
+    $('dlgLyric').showModal();
+    (doc || preset ? formL.elements.text : formL.elements.name).focus();
+  }
+  $('btnLyric').addEventListener('click', () => openLyric(null));
+  formL.elements.text.addEventListener('input', lyricInfo);
+  formL.addEventListener('submit', e => {
+    e.preventDefault();
+    const show = e.submitter && e.submitter.value === 'show';
+    act('lyric_save', { id: lyricId || undefined, name: formL.elements.name.value, text: formL.elements.text.value }).then(r => {
+      if (!r || !r.ok) return;
+      $('dlgLyric').close();
+      const id = (r.data && r.data.id) || lyricId;
+      if (show && id) act('doc_show', { id });
+      else ST.toast('Lirik disimpan');
+    });
+  });
+  function readText(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || ''));
+      fr.onerror = () => reject(new Error('File tidak bisa dibaca'));
+      fr.readAsText(file);
+    });
+  }
+  const baseName = n => n.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim();
+  $('lyrFile').addEventListener('change', e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    readText(f).then(t => {
+      formL.elements.text.value = t.replace(/\r\n?/g, '\n');
+      if (!formL.elements.name.value.trim()) formL.elements.name.value = baseName(f.name);
+      lyricInfo();
+    }, err => ST.toast(err.message, 'err'));
+  });
+  function importLyric(file) {
+    if (file.size > 200 * 1024) { ST.toast(`${file.name} terlalu besar untuk lirik (maks 200 KB)`, 'err'); return Promise.resolve(); }
+    return readText(file).then(t => act('lyric_save', { name: baseName(file.name), text: t })).then(r => {
+      if (r && r.ok) ST.toast('Lirik ditambahkan: ' + baseName(file.name));
+    }, err => ST.toast(err.message, 'err'));
+  }
 
   // Upload (tombol & tarik-lepas)
   const MAX = 300 * 1024 * 1024;
@@ -347,6 +439,7 @@
     files.forEach(f => { uploading = uploading.then(() => uploadOne(f)); });
   }
   function uploadOne(file) {
+    if (/\.txt$/i.test(file.name) || file.type === 'text/plain') return importLyric(file);
     if (ST.mode === 'cloud') return uploadCloud(file);
     if (file.size > MAX) { ST.toast(`${file.name} terlalu besar (maks 300 MB)`, 'err'); return Promise.resolve(); }
     return new Promise(resolve => {
@@ -413,7 +506,8 @@
     const now = ST.now();
     const tz = ST.tz();
     const d = S.display;
-    setText('hdrClock', C.formatClock(now, tz, d.hour12, true));
+    const off = C.clockOffset(S);
+    setText('hdrClock', C.formatClock(now + off, tz, d.hour12, true));
     setText('hdrTz', C.tzLabel(tz));
 
     const v = C.computeView(S, now, tz);
@@ -439,6 +533,7 @@
     // Perkiraan selesai segmen & akhir show
     let end = null;
     if (t) end = t.mode === 'up' && !v.total ? now : v.endsAt;
+    if (end) end += off;   // jadikan waktu dinding (dengan koreksi jam)
     setText('nowEnd', end ? C.formatClock(end, tz, d.hour12, false) : '--:--');
     let showEnd = end;
     if (showEnd) {
@@ -629,16 +724,16 @@
     ['UTC', 'UTC'],
   ];
 
-  function fillSettings() {
-    const d = S.display;
-    $('setBrand').value = d.brand || '';
-    $('setH12').value = d.hour12 ? '1' : '0';
+  function tzOptions() {
     const here = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ''; } })();
     const opts = [['', S.cloud ? 'Otomatis — ikut zona waktu tiap perangkat'
       : `Otomatis — ikut komputer server (${S.serverTz || 'lokal'}${C.tzLabel(S.serverTz) ? ' · ' + C.tzLabel(S.serverTz) : ''})`]];
     if (here && here !== S.serverTz && !TZS.some(z => z[0] === here)) opts.push([here, 'Lokasi laptop ini — ' + here]);
-    $('setTz').innerHTML = opts.concat(TZS).map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
-    $('setTz').value = d.timezone || '';
+    return opts.concat(TZS).map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  }
+
+  function fillSettings() {
+    const d = S.display;
     $('setPresets').value = S.presets.join('\n');
     $('setRemote').checked = d.remoteControl !== false;
     $('stEnabled').checked = S.bridge.enabled;
@@ -649,6 +744,7 @@
     $('stKey').placeholder = S.bridge.apiKeySet ? '•••••• tersimpan (isi untuk mengganti)' : 'tempel API key';
     renderBridgeStatus();
     renderQlab();
+    renderSync();
   }
   $('btnSettings').addEventListener('click', () => { fillSettings(); $('dlgSettings').showModal(); });
   $('setTabs').addEventListener('click', e => {
@@ -659,12 +755,7 @@
   });
   $('saveUmum').addEventListener('click', () => {
     Promise.all([
-      act('display', {
-        brand: $('setBrand').value.trim(),
-        hour12: $('setH12').value === '1',
-        timezone: $('setTz').value,
-        remoteControl: $('setRemote').checked,
-      }),
+      act('display', { remoteControl: $('setRemote').checked }),
       act('presets', { list: $('setPresets').value.split('\n') }),
     ]).then(r => { if (r.every(x => x && x.ok)) { ST.toast('Pengaturan disimpan'); $('dlgSettings').close(); } });
   });
@@ -777,14 +868,190 @@
   $('cmdTable').addEventListener('click', e => { const c = e.target.closest('code'); if (c) ST.copy(c.textContent); });
   $('qlabSteps').addEventListener('click', e => { const c = e.target.closest('#qUrl'); if (c) ST.copy(c.textContent); });
 
+  // ───────── Pengaturan: offline & online ─────────
+  let syncMsg = null;
+  function renderSync() {
+    if (!S) return;
+    $('syncLocal').hidden = !!S.cloud;
+    $('syncCloud').hidden = !S.cloud;
+    if (S.cloud) { $('syncCtrlLink').textContent = ST.link('/controller', true); return; }
+    const y = S.sync || {};
+    const busy = !!y.busy;
+    $('syncPull').disabled = $('syncPush').disabled = busy;
+    const el = $('syncStatus');
+    if (busy) { el.textContent = 'Sedang sinkron dengan versi online… (tergantung ukuran file & sinyal)'; el.className = 'st-status'; return; }
+    if (syncMsg) { el.textContent = syncMsg[0]; el.className = 'st-status ' + syncMsg[1]; return; }
+    el.textContent = y.linkSet ? `Link tersimpan — ruang ${y.room || '?'} (kosongkan kolom untuk memakai link ini)` : '';
+    el.className = 'st-status';
+  }
+  function syncRun(kind) {
+    const link = $('syncLink').value.trim();
+    if (!link && !(S.sync && S.sync.linkSet)) { ST.toast('Tempel dulu link controller versi online', 'err'); return; }
+    const q = kind === 'pull'
+      ? 'Ambil isi show dari versi online?\nRundown, pesan cepat, dokumen, lirik, logo & gaya layar di server lokal ini akan DIGANTI.'
+      : 'Kirim isi server lokal ini ke versi online?\nIsi ruang online akan DIGANTI.';
+    if (!confirm(q)) return;
+    syncMsg = null;
+    const send = retried => fetch('/api/online/' + kind, {
+      method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ link }),
+    }).then(r => {
+      if (r.status === 401 && !retried && ST.askPin()) return send(true);
+      return r.json();
+    });
+    $('syncPull').disabled = $('syncPush').disabled = true;
+    $('syncStatus').textContent = kind === 'pull' ? 'Mengambil dari online…' : 'Mengirim ke online…';
+    send(false).then(j => {
+      if (j && j.ok) {
+        const d = j.data || {};
+        const sk = Array.isArray(d.skipped) ? d.skipped.length : (d.skipped || 0);
+        const txt = `${kind === 'pull' ? 'Berhasil diambil' : 'Berhasil dikirim'}: ${d.timers || 0} timer, ${d.docs || 0} dokumen${sk ? ` (${sk} file dilewati)` : ''}`;
+        syncMsg = ['✓ ' + txt, 'ok'];
+        $('syncLink').value = '';
+        ST.toast(txt);
+      } else {
+        syncMsg = ['⚠ ' + ((j && j.error) || 'Gagal'), 'error'];
+        ST.toast((j && j.error) || 'Sinkron gagal', 'err');
+      }
+    }, () => { syncMsg = ['⚠ Server lokal tidak menjawab', 'error']; }).then(renderSync);
+  }
+  $('syncPull').addEventListener('click', () => syncRun('pull'));
+  $('syncPush').addEventListener('click', () => syncRun('push'));
+  $('syncCopy').addEventListener('click', () => ST.copy($('syncCtrlLink').textContent));
+  $('roomDelete').addEventListener('click', () => {
+    if (!confirm('Hapus ruang online ini?\n\nSemua rundown, dokumen, lirik & logo di internet akan dihapus, dan semua link ruang ini (layar, HP, controller) berhenti bekerja.')) return;
+    ST.deleteRoom().then(r => {
+      if (r.ok) { ST.toast('Ruang dihapus'); setTimeout(() => location.replace('/'), 800); }
+      else ST.toast(r.error || 'Gagal menghapus ruang', 'err');
+    });
+  });
+
+  // ───────── Dialog: gaya tampilan layar ─────────
+  const dlgStyle = $('dlgStyle');
+  const spv = $('stylePreview'), sifr = spv.querySelector('iframe');
+  const AUTO_COLOR = { digitColor: '#ffffff', textColor: '#ffffff', bgColor: '#000000', warnColor: '#ffc400', dangerColor: '#ff3131', clockColor: '#ffffff' };
+  function scaleStyle() { if (spv.clientWidth) sifr.style.transform = 'scale(' + (spv.clientWidth / 1920) + ')'; }
+  if (window.ResizeObserver) new ResizeObserver(scaleStyle).observe(spv);
+
+  let pend = null, pendTimer = null;
+  function sendStyle(p, wait) {
+    pend = Object.assign(pend || {}, p);
+    clearTimeout(pendTimer);
+    pendTimer = setTimeout(() => { const x = pend; pend = null; act('display', x); }, wait == null ? 120 : wait);
+  }
+  const offText = sec => {
+    if (!sec) return '0 dtk';
+    const a = Math.abs(sec), sign = sec < 0 ? '−' : '+';
+    return sign + (a >= 60 ? Math.floor(a / 60) + ' mnt' + (a % 60 ? ' ' + (a % 60) + ' dtk' : '') : a + ' dtk');
+  };
+  function fillStyle() {
+    const d = S.display, focus = document.activeElement;
+    const live = el => el !== focus;
+    dlgStyle.querySelectorAll('[data-c]').forEach(el => {
+      const k = el.dataset.c;
+      if (live(el)) el.value = d[k] || AUTO_COLOR[k] || '#ffffff';
+      el.classList.toggle('auto', k !== 'frameColor' && !d[k]);
+    });
+    dlgStyle.querySelectorAll('[data-auto]').forEach(el => { el.checked = !d[el.dataset.auto]; });
+    dlgStyle.querySelectorAll('[data-s]').forEach(el => {
+      const k = el.dataset.s;
+      if (live(el) && !pend) el.value = d[k];
+      const v = dlgStyle.querySelector(`[data-v="${k}"]`);
+      if (v) v.textContent = k === 'frameWidth' ? el.value : el.value + '%';
+    });
+    dlgStyle.querySelectorAll('[data-b]').forEach(el => { el.checked = d[el.dataset.b] !== false; });
+    $('segWeight').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (d.digitWeight || 'bold')));
+    $('segFrame').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (d.frame || 'none')));
+    $('segH12').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (d.hour12 ? '1' : '0')));
+    $('frameColorRow').hidden = d.frame !== 'solid';
+    if (live($('sBrand'))) $('sBrand').value = d.brand || '';
+    if (live($('sTeam'))) $('sTeam').value = d.team || '';
+    const tzSel = $('sTz');
+    if (!tzSel.options.length) tzSel.innerHTML = tzOptions();
+    if (live(tzSel)) tzSel.value = d.timezone || '';
+    $('offVal').textContent = offText(d.clockOffset || 0);
+    ['event', 'team'].forEach(slot => {
+      const box = $(slot === 'event' ? 'logoEventBox' : 'logoTeamBox');
+      const lg = (S.logos || {})[slot];
+      const k = lg ? lg.id : '';
+      dlgStyle.querySelector(`[data-logo-del="${slot}"]`).disabled = !lg;
+      if (box.dataset.k === k) return;
+      box.dataset.k = k;
+      if (!lg) { box.innerHTML = '<span>Belum ada logo</span>'; return; }
+      box.innerHTML = '<span>Memuat…</span>';
+      ST.docUrl(lg).then(url => { if (box.dataset.k === k) box.innerHTML = `<img src="${esc(url)}" alt="">`; },
+        () => { if (box.dataset.k === k) box.innerHTML = '<span>Gagal memuat</span>'; });
+    });
+  }
+  $('btnStyle').addEventListener('click', () => {
+    if (!S) return;
+    $('sTz').innerHTML = tzOptions();
+    fillStyle();
+    dlgStyle.showModal();
+    sifr.src = ST.link('/display', false, '?preview=1');
+    scaleStyle();
+  });
+  dlgStyle.addEventListener('close', () => { sifr.src = 'about:blank'; });
+  dlgStyle.querySelectorAll('[data-c]').forEach(el => el.addEventListener('input', () => {
+    el.classList.remove('auto');
+    const a = dlgStyle.querySelector(`[data-auto="${el.dataset.c}"]`);
+    if (a) a.checked = false;
+    sendStyle({ [el.dataset.c]: el.value });
+  }));
+  dlgStyle.querySelectorAll('[data-auto]').forEach(el => el.addEventListener('change', () => {
+    const k = el.dataset.auto;
+    const c = dlgStyle.querySelector(`[data-c="${k}"]`);
+    sendStyle({ [k]: el.checked ? '' : c.value }, 0);
+  }));
+  dlgStyle.querySelectorAll('[data-s]').forEach(el => el.addEventListener('input', () => {
+    const k = el.dataset.s;
+    const v = dlgStyle.querySelector(`[data-v="${k}"]`);
+    if (v) v.textContent = k === 'frameWidth' ? el.value : el.value + '%';
+    sendStyle({ [k]: +el.value });
+  }));
+  dlgStyle.querySelectorAll('[data-b]').forEach(el => el.addEventListener('change', () => sendStyle({ [el.dataset.b]: el.checked }, 0)));
+  $('segWeight').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) sendStyle({ digitWeight: b.dataset.v }, 0); });
+  $('segFrame').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) sendStyle({ frame: b.dataset.v }, 0); });
+  $('segH12').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) sendStyle({ hour12: b.dataset.v === '1' }, 0); });
+  $('sBrand').addEventListener('input', e => sendStyle({ brand: e.target.value.trim() }, 400));
+  $('sTeam').addEventListener('input', e => sendStyle({ team: e.target.value.trim() }, 400));
+  $('sTz').addEventListener('change', e => sendStyle({ timezone: e.target.value }, 0));
+  dlgStyle.querySelectorAll('[data-off]').forEach(b => b.addEventListener('click', () => {
+    const delta = +b.dataset.off;
+    const cur = (pend && pend.clockOffset != null) ? pend.clockOffset : (S.display.clockOffset || 0);
+    const next = delta === 0 ? 0 : Math.max(-86400, Math.min(86400, cur + delta));
+    $('offVal').textContent = offText(next);
+    sendStyle({ clockOffset: next }, 250);
+  }));
+  $('styleReset').addEventListener('click', () => {
+    if (confirm('Kembalikan warna, ukuran, bingkai & tampilan jam ke bawaan?\n(Nama acara, logo, dan zona waktu tidak berubah.)')) act('style_reset');
+  });
+  dlgStyle.querySelectorAll('[data-logo-in]').forEach(inp => inp.addEventListener('change', () => {
+    const f = inp.files[0], slot = inp.dataset.logoIn;
+    inp.value = '';
+    if (!f) return;
+    const box = $(slot === 'event' ? 'logoEventBox' : 'logoTeamBox');
+    box.innerHTML = '<span>Mengunggah…</span>';
+    box.dataset.k = '…';
+    ST.uploadLogo(slot, f).then(r => {
+      box.dataset.k = '';
+      if (r && r.ok) ST.toast('Logo dipasang');
+      else ST.toast((r && r.error) || 'Upload logo gagal', 'err');
+      if (S) fillStyle();
+    });
+  }));
+  dlgStyle.querySelectorAll('[data-logo-del]').forEach(b => b.addEventListener('click', () => {
+    const slot = b.dataset.logoDel;
+    if (confirm(`Hapus logo ${slot === 'event' ? 'acara' : 'tim'}?`)) act('logo_clear', { slot });
+  }));
+
   function renderInfoBits() {
     if (!info) return;
     const drop = $('drop').querySelector('span');
     drop.textContent = info.cloud
-      ? `PDF & gambar (maks ${ST.cloudMaxMb} MB per file). Word / Excel / PowerPoint: simpan sebagai PDF dulu, lalu upload PDF-nya.`
+      ? `PDF, gambar & lirik .txt (maks ${ST.cloudMaxMb} MB per file). Word / Excel / PowerPoint: simpan sebagai PDF dulu, lalu upload PDF-nya.`
       : info.converter
-      ? `PDF · PowerPoint · Word · Excel · gambar  (konversi Office: ${info.converter})`
-      : 'PDF & gambar langsung tampil. Word / Excel / PowerPoint: simpan sebagai PDF dulu, atau pasang LibreOffice (gratis) untuk konversi otomatis.';
+      ? `PDF · PowerPoint · Word · Excel · gambar · lirik .txt  (konversi Office: ${info.converter})`
+      : 'PDF, gambar & lirik .txt langsung tampil. Word / Excel / PowerPoint: simpan sebagai PDF dulu, atau pasang LibreOffice (gratis) untuk konversi otomatis.';
     renderQlab();
   }
 })();

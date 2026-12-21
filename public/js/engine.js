@@ -19,8 +19,18 @@
     theme: 'night', brightness: 100, blackout: false, onAir: false, view: 'timer',
     showClock: true, showTitle: true, showSpeaker: true, showProgress: true, showNext: false,
     timezone: '', hour12: false, brand: 'MATADOR TV', remoteControl: true,
-    flashAt: 0, flashCount: 0
+    flashAt: 0, flashCount: 0,
+    // Gaya tampilan ('' = ikut mode siang/malam)
+    digitColor: '', textColor: '', bgColor: '', warnColor: '', dangerColor: '', clockColor: '',
+    digitScale: 100, digitWeight: 'bold',
+    frame: 'none', frameColor: '#ffffff', frameWidth: 6,
+    team: '', logoScale: 100,
+    // Jam realtime
+    clockSeconds: true, clockTz: true, clockScale: 100, clockOffset: 0
   };
+  var STYLE_KEYS = ['digitColor', 'textColor', 'bgColor', 'warnColor', 'dangerColor', 'clockColor', 'digitScale', 'digitWeight',
+    'frame', 'frameColor', 'frameWidth', 'logoScale', 'clockSeconds', 'clockTz', 'clockScale'];
+  var LOGO_SLOTS = ['event', 'team'];
 
   // ───────── Bantuan ─────────
   function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
@@ -84,6 +94,27 @@
   };
   function uid() { return uidFn(); }
 
+  /** Lirik dipecah per bait: baris kosong atau baris "---" memisahkan slide. */
+  function lyricSections(text) {
+    var out = [], cur = [];
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
+      if (!line.trim() || /^\s*-{3,}\s*$/.test(line)) {
+        if (cur.length) { out.push(cur.join('\n')); cur = []; }
+      } else cur.push(line.trim());
+    });
+    if (cur.length) out.push(cur.join('\n'));
+    return out;
+  }
+  function cleanLyric(text) { return str(text, 30000).replace(/\r\n?/g, '\n'); }
+  function cleanAsset(a, opts) {
+    if (!a || typeof a.id !== 'string' || !a.file || typeof a.file !== 'string') return null;
+    if (opts && opts.docExists && !opts.docExists(baseName(a.file))) return null;
+    return {
+      id: a.id.slice(0, 32), file: baseName(a.file), src: baseName(a.src || a.file), mime: str(a.mime, 60),
+      size: num(a.size), chunks: Math.max(0, parseInt(a.chunks, 10) || 0)
+    };
+  }
+
   // ───────── Data ─────────
   function cleanTimer(src, base) {
     var t = assign({ id: uid(), title: 'Segmen baru', speaker: '', mode: 'down', duration: 300, target: '', yellow: 60, red: 15 }, base || {});
@@ -121,9 +152,28 @@
     timezone: function (v) { return v === '' || (typeof v === 'string' && isValidTz(v)) ? v : undefined; },
     brand: function (v) { return str(v, 40).trim(); }
   };
-  ['blackout', 'onAir', 'showClock', 'showTitle', 'showSpeaker', 'showProgress', 'showNext', 'hour12', 'remoteControl'].forEach(function (k) {
+  ['blackout', 'onAir', 'showClock', 'showTitle', 'showSpeaker', 'showProgress', 'showNext', 'hour12', 'remoteControl',
+    'clockSeconds', 'clockTz'].forEach(function (k) {
     DISPLAY_RULES[k] = function (v) { return typeof v === 'boolean' ? v : undefined; };
   });
+  function numRule(min, max) {
+    return function (v) {
+      if (v === '' || v === null || typeof v === 'boolean') return undefined;
+      var n = Number(v);
+      return isFinite(n) ? clamp(Math.round(n), min, max) : undefined;
+    };
+  }
+  ['digitColor', 'textColor', 'bgColor', 'warnColor', 'dangerColor', 'clockColor', 'frameColor'].forEach(function (k) {
+    DISPLAY_RULES[k] = function (v) { return v === '' || /^#[0-9a-f]{6}$/i.test(String(v)) ? String(v).toLowerCase() : undefined; };
+  });
+  DISPLAY_RULES.digitScale = numRule(30, 100);
+  DISPLAY_RULES.digitWeight = function (v) { return inList(['bold', 'normal'], v) ? v : undefined; };
+  DISPLAY_RULES.frame = function (v) { return inList(['none', 'solid', 'phase'], v) ? v : undefined; };
+  DISPLAY_RULES.frameWidth = numRule(1, 20);
+  DISPLAY_RULES.team = function (v) { return str(v, 40).trim(); };
+  DISPLAY_RULES.logoScale = numRule(40, 250);
+  DISPLAY_RULES.clockScale = numRule(40, 250);
+  DISPLAY_RULES.clockOffset = numRule(-86400, 86400);
   function applyDisplay(target, src) {
     if (!src || typeof src !== 'object') return;
     for (var k in DISPLAY_RULES) {
@@ -151,7 +201,9 @@
       display: assign({}, DEFAULT_DISPLAY),
       docs: [],
       media: { docId: null, page: 1, visible: false, pip: true },
-      bridge: { enabled: false, roomId: '', apiKey: '', messageId: '' }
+      logos: { event: null, team: null },
+      bridge: { enabled: false, roomId: '', apiKey: '', messageId: '' },
+      sync: { link: '' }
     };
   }
 
@@ -194,15 +246,24 @@
     else if (opts.cloud) s.presets = [];
     if (raw.display) {
       applyDisplay(s.display, raw.display);
+      if (raw.display.frameColor === '') s.display.frameColor = DEFAULT_DISPLAY.frameColor;
       s.display.flashAt = num(raw.display.flashAt);
       s.display.flashCount = clamp(Math.round(num(raw.display.flashCount)), 0, 30);
     }
 
     var docs = toArray(raw.docs) || [];
     s.docs = docs.filter(function (d) {
-      return d && typeof d.id === 'string' && typeof d.src === 'string' &&
-        (!opts.docExists || opts.docExists(baseName(d.src)));
+      if (!d || typeof d.id !== 'string') return false;
+      if (d.kind === 'text') return typeof d.text === 'string' && lyricSections(d.text).length > 0;
+      return typeof d.src === 'string' && (!opts.docExists || opts.docExists(baseName(d.src)));
     }).map(function (d) {
+      if (d.kind === 'text') {
+        var text = cleanLyric(d.text);
+        return {
+          id: d.id.slice(0, 32), name: str(d.name, 120), kind: 'text', src: '', file: '', mime: '', text: text,
+          pages: lyricSections(text).length, size: text.length, chunks: 0, at: num(d.at), status: 'ready', error: ''
+        };
+      }
       var doc = {
         id: d.id.slice(0, 32), name: str(d.name, 120), kind: d.kind === 'image' ? 'image' : 'pdf',
         src: baseName(d.src), file: d.file ? baseName(d.file) : '', mime: str(d.mime, 60),
@@ -223,6 +284,10 @@
       s.media.visible = !!raw.media.visible && !!s.media.docId;
       s.media.pip = raw.media.pip !== false;
     }
+    if (raw.logos) {
+      LOGO_SLOTS.forEach(function (k) { s.logos[k] = cleanAsset(raw.logos[k], opts); });
+    }
+    if (raw.sync) s.sync.link = str(raw.sync.link, 400);
     if (raw.bridge) {
       s.bridge.enabled = !!raw.bridge.enabled;
       s.bridge.roomId = str(raw.bridge.roomId, 40);
@@ -455,8 +520,52 @@
       for (var k = 0; k < S.docs.length; k++) if (S.docs[k].id === String(p.id)) i = k;
       if (i < 0) throw new Error('Dokumen tidak ditemukan');
       var d = S.docs.splice(i, 1)[0];
-      c.removedDocs.push(d);
+      if (d.kind !== 'text') c.removedDocs.push(d);
       if (S.media.docId === d.id) assign(S.media, { docId: null, page: 1, visible: false });
+    },
+    // Hapus semua dokumen & lirik (mengosongkan memori).
+    doc_clear: function (S, p, from, c) {
+      if (!S.docs.length) throw new Error('Daftar dokumen sudah kosong');
+      S.docs.forEach(function (d) { if (d.kind !== 'text') c.removedDocs.push(d); });
+      S.docs = [];
+      assign(S.media, { docId: null, page: 1, visible: false });
+    },
+    // Lirik lagu: buat baru (tanpa id) atau ubah (dengan id).
+    lyric_save: function (S, p, from, c) {
+      var text = cleanLyric(p.text);
+      var secs = lyricSections(text);
+      if (!secs.length) throw new Error('Lirik masih kosong');
+      var name = str(p.name, 120).trim() || secs[0].split('\n')[0].slice(0, 60);
+      if (p.id) {
+        var d = findDocById(S, p.id);
+        if (!d || d.kind !== 'text') throw new Error('Lirik tidak ditemukan');
+        assign(d, { name: name, text: text, pages: secs.length, size: text.length });
+        if (S.media.docId === d.id) setPage(S, S.media.page);
+        return { id: d.id };
+      }
+      var id = uid();
+      S.docs.push({
+        id: id, name: name, kind: 'text', src: '', file: '', mime: '', text: text,
+        pages: secs.length, size: text.length, chunks: 0, at: c.now, status: 'ready', error: ''
+      });
+      return { id: id };
+    },
+    // Logo acara / tim (mode online: file sudah diunggah ke database).
+    logo_set: function (S, p, from, c) {
+      if (!c.cloud) throw new Error('Perintah tidak dikenal: logo_set');
+      if (!inList(LOGO_SLOTS, p.slot)) throw new Error('Slot logo tidak valid');
+      var id = str(p.id, 32);
+      if (!/^[a-z0-9]{8,32}$/.test(id)) throw new Error('ID logo tidak valid');
+      if (S.logos[p.slot]) c.removedDocs.push(S.logos[p.slot]);
+      S.logos[p.slot] = { id: id, file: id, src: id, mime: str(p.mime, 60), size: num(p.size), chunks: Math.max(0, parseInt(p.chunks, 10) || 0) };
+    },
+    logo_clear: function (S, p, from, c) {
+      if (!inList(LOGO_SLOTS, p.slot)) throw new Error('Slot logo tidak valid');
+      if (S.logos[p.slot]) c.removedDocs.push(S.logos[p.slot]);
+      S.logos[p.slot] = null;
+    },
+    style_reset: function (S) {
+      STYLE_KEYS.forEach(function (k) { S.display[k] = DEFAULT_DISPLAY[k]; });
     },
     // Mode online: file sudah diunggah ke database, lalu didaftarkan di sini.
     doc_add: function (S, p, from, c) {
@@ -532,6 +641,7 @@
 
   return {
     MODES: MODES, COLORS: COLORS, DEFAULT_PRESETS: DEFAULT_PRESETS, DEFAULT_DISPLAY: DEFAULT_DISPLAY,
+    STYLE_KEYS: STYLE_KEYS, LOGO_SLOTS: LOGO_SLOTS, lyricSections: lyricSections, cleanAsset: cleanAsset,
     EXTERNAL: EXTERNAL,
     setUid: function (fn) { uidFn = fn; },
     uid: uid, str: str, first: first, truthy: truthy, hasTarget: hasTarget, toArray: toArray,
