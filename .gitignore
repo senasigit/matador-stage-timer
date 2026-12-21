@@ -4,3 +4,7 @@ node_modules/
 .firebase/
 firebase-debug.log
 database-debug.log
+public/app/
+desktop/node_modules/
+desktop/dist/
+desktop/content/

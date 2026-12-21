@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login aplikasi · Stage Timer</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/css/ui.css">
+<style>body{min-height:100vh;display:grid;place-items:center;padding:24px;text-align:center}.box{max-width:460px}.box h1{font-size:22px;margin:0 0 10px}.box p{color:var(--muted)}.ok{color:var(--green)}.err{color:#ff8a8a}</style>
+</head>
+<body>
+<div class="box"><h1 id="t">Menyelesaikan login…</h1><p id="p"></p></div>
+<script>
+(function () {
+  'use strict';
+  var h = new URLSearchParams(location.hash.replace(/^#/, ''));
+  var n = h.get('n') || '', rt = h.get('rt') || '';
+  try { history.replaceState(null, '', location.pathname); } catch (e) { /* hapus token dari alamat */ }
+  function msg(t, p, c) { var e = document.getElementById('t'); e.textContent = t; e.className = c || ''; document.getElementById('p').textContent = p; }
+  if (!n || !rt) { msg('Data login tidak lengkap', 'Ulangi dari aplikasi Stage Timer.', 'err'); return; }
+  fetch('/api/app/login-finish', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ n: n, rt: rt }) })
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      if (j && j.ok) msg('✓ Masuk sebagai ' + j.email, 'Kembali ke aplikasi Stage Timer. Tab ini boleh ditutup.', 'ok');
+      else msg('Login ditolak', (j && j.error) || 'Coba lagi.', 'err');
+    }, function () { msg('Aplikasi tidak menjawab', 'Pastikan aplikasi Stage Timer masih terbuka, lalu ulangi.', 'err'); });
+})();
+</script>
+</body>
+</html>

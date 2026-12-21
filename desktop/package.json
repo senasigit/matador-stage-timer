@@ -1,0 +1,50 @@
+{
+  "name": "matador-stage-timer",
+  "productName": "Stage Timer",
+  "version": "1.0.0",
+  "description": "Stage Timer Matador TV — aplikasi desktop (controller FOH + layar panggung)",
+  "main": "main.js",
+  "private": true,
+  "author": "Matador TV",
+  "license": "UNLICENSED",
+  "scripts": {
+    "stage": "node scripts/stage-content.js",
+    "start": "npm run stage && electron .",
+    "dist:mac": "npm run stage && electron-builder --mac --x64 --arm64 --publish never",
+    "dist:win": "npm run stage && electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "tv.matador.stagetimer",
+    "productName": "Stage Timer",
+    "artifactName": "Stage-Timer-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "preload.js", "updater.js", "package.json"],
+    "extraResources": [{ "from": "content", "to": "content" }],
+    "asar": true,
+    "mac": {
+      "target": ["dmg"],
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSCameraUsageDescription": "Stage Timer memakai kamera / capture card HDMI untuk menampilkan video di layar panggung.",
+        "NSMicrophoneUsageDescription": "Stage Timer tidak merekam suara; izin ini diminta bersama kamera oleh macOS.",
+        "NSLocalNetworkUsageDescription": "Stage Timer menghubungkan layar panggung, HP dan QLab di jaringan venue."
+      }
+    },
+    "dmg": { "title": "Stage Timer" },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Stage Timer"
+    }
+  }
+}

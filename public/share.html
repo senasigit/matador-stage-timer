@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d11">
+<title>Share layar · Stage Timer</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/css/ui.css">
+<style>
+  body { min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: 28px 16px; }
+  .wrap { width: min(760px, 100%); display: flex; flex-direction: column; gap: 16px; }
+  h1 { margin: 0; font-size: 22px; }
+  .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .pv { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #000; border: 1px solid var(--line2); display: grid; place-items: center; color: var(--dim); }
+  .pv video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  .live { position: absolute; left: 10px; top: 10px; padding: 4px 9px; border-radius: 6px; background: var(--red); color: #fff; font-size: 12px; font-weight: bold; letter-spacing: .1em; display: none; }
+  .on .live { display: block; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .row .fld { flex: 1; min-width: 220px; margin: 0; }
+  .btn.big { height: 56px; font-size: 17px; padding: 0 24px; }
+  .stat { font-size: 14px; color: var(--muted); }
+  .stat b { color: var(--text); }
+  .warn { color: #ffd666; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</svg>
+<div class="wrap" id="wrap">
+  <div>
+    <h1>Share layar ke panggung</h1>
+    <div class="sub">Buka halaman ini di laptop presentasi (PowerPoint, Keynote, video, dll), lalu klik <b>Bagikan layar</b>. Operator FOH memilih laptop ini sebagai sumber video.</div>
+  </div>
+  <div class="pv" id="pv"><span id="pvText">Belum membagikan layar</span><video id="vid" muted playsinline autoplay></video><span class="live">● DIBAGIKAN</span></div>
+  <div class="row">
+    <label class="fld"><span>Nama laptop (tampil di controller)</span><input type="text" id="name" maxlength="60" placeholder="mis. Laptop presentasi"></label>
+    <label class="fld" style="max-width:240px"><span>Isi layar</span>
+      <select id="hint"><option value="detail">Slide / teks (paling tajam)</option><option value="motion">Video / gerakan (paling halus)</option></select>
+    </label>
+  </div>
+  <div class="row" id="tgtRow" hidden>
+    <label class="fld"><span id="tgtLbl">Kirim ke Stage Timer FOH lain? Tempel link <b>Share layar laptop</b> dari FOH (kosongkan = layar komputer ini)</span><input type="text" id="tgt" placeholder="http://192.168.1.5:3000/share#k=…"></label>
+    <button class="btn" id="tgtGo">Sambungkan</button>
+  </div>
+  <div class="row">
+    <button class="btn primary big" id="go"><svg class="ic"><use href="#i-monitor"/></svg>Bagikan layar</button>
+    <button class="btn big" id="stop" hidden><svg class="ic"><use href="#i-x"/></svg>Berhenti</button>
+    <span class="stat" id="stat"></span>
+  </div>
+  <p class="note" id="tip">Tips: pilih <b>seluruh layar</b> atau jendela PowerPoint saat slideshow. Laptop ini dan layar panggung sebaiknya di jaringan Wi-Fi / LAN yang sama supaya lancar.</p>
+</div>
+<script src="/js/core.js"></script>
+<script src="/js/engine.js"></script>
+<script src="/js/app.js"></script>
+<script>
+(function () {
+  'use strict';
+  function $(id) { return document.getElementById(id); }
+  var q = new URLSearchParams(location.search);
+  // Aplikasi desktop: share ke server Stage Timer lain di jaringan (?target=http://IP:PORT#k=…)
+  var target = q.get('target');
+  if (target && /^https?:\/\/[^/]+$/.test(target)) ST.remoteBase = target;
+  else target = '';
+  if (window.stApp) {
+    $('tgtRow').hidden = false;
+    if (target) { $('tgt').value = target + '/share#k=' + (new URLSearchParams(location.hash.slice(1)).get('k') || ''); $('tgtLbl').innerHTML = 'Terkirim ke Stage Timer FOH <b>' + target.replace(/^https?:\/\//, '') + '</b> (kosongkan = layar komputer ini)'; }
+    $('tgtGo').addEventListener('click', function () {
+      var v = $('tgt').value.trim();
+      if (!v) { location.href = '/share'; return; }
+      var u; try { u = new URL(v); } catch (e) { ST.toast('Link tidak valid', 'err'); return; }
+      var k = new URLSearchParams(u.hash.slice(1)).get('k') || u.searchParams.get('k') || '';
+      if (!/^https?:$/.test(u.protocol) || !k) { ST.toast('Pakai link "Share layar laptop" dari tombol Hubungkan HP di FOH', 'err'); return; }
+      location.href = '/share?target=' + encodeURIComponent(u.origin) + '#k=' + encodeURIComponent(k);
+    });
+  }
+  ST.from = 'Share';
+  ST.connect('share');
+
+  var stream = null, peers = {}, sharing = false;
+  try { $('name').value = localStorage.getItem('st_share_name') || ''; } catch (e) { /* abaikan */ }
+  $('name').addEventListener('change', function () {
+    try { localStorage.setItem('st_share_name', $('name').value.trim()); } catch (e) { /* abaikan */ }
+    if (sharing) ST.publishShare(shareName(), true);
+  });
+  function shareName() { return $('name').value.trim() || 'Laptop presentasi'; }
+  function stat() {
+    var n = Object.keys(peers).filter(function (k) { return peers[k].connectionState === 'connected'; }).length;
+    $('stat').innerHTML = sharing ? 'Ditonton <b>' + n + '</b> layar' : '';
+  }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    $('go').disabled = true;
+    $('tip').innerHTML = '<span class="warn">Browser / alamat ini tidak bisa membagikan layar.</span> Pakai Chrome / Edge terbaru lewat versi online (https), atau pasang aplikasi Stage Timer di laptop ini: menu <b>Bagikan layar → Bagikan layar laptop ini</b>, lalu tempel link halaman ini.';
+  }
+
+  $('go').addEventListener('click', function () {
+    navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 30, max: 60 }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
+    }).then(function (st) {
+      stream = st;
+      var tr = st.getVideoTracks()[0];
+      try { tr.contentHint = $('hint').value; } catch (e) { /* abaikan */ }
+      tr.onended = stop;
+      $('vid').srcObject = st;
+      $('pv').classList.add('on');
+      $('pvText').textContent = '';
+      sharing = true;
+      $('go').hidden = true; $('stop').hidden = false;
+      try { localStorage.setItem('st_share_name', $('name').value.trim()); } catch (e) { /* abaikan */ }
+      return ST.publishShare(shareName(), true);
+    }).then(stat, function (e) {
+      if (e && e.name !== 'NotAllowedError') ST.toast('Tidak bisa membagikan layar: ' + (e.message || e.name), 'err');
+    });
+  });
+  $('hint').addEventListener('change', function () {
+    if (stream) stream.getVideoTracks().forEach(function (t) { try { t.contentHint = $('hint').value; } catch (e) { /* abaikan */ } });
+  });
+  function stop() {
+    sharing = false;
+    Object.keys(peers).forEach(function (k) { try { peers[k].close(); } catch (e) { /* abaikan */ } ST.sig.send(k, { type: 'stopped' }); });
+    peers = {};
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = null;
+    $('vid').srcObject = null;
+    $('pv').classList.remove('on');
+    $('pvText').textContent = 'Belum membagikan layar';
+    $('go').hidden = false; $('stop').hidden = true;
+    ST.publishShare(shareName(), false);
+    stat();
+  }
+  $('stop').addEventListener('click', stop);
+  window.addEventListener('pagehide', function () { if (sharing) ST.publishShare(shareName(), false); });
+
+  function waitIce(pc, ms) {
+    return new Promise(function (resolve) {
+      if (pc.iceGatheringState === 'complete') { resolve(); return; }
+      var t = setTimeout(resolve, ms);
+      pc.addEventListener('icegatheringstatechange', function () { if (pc.iceGatheringState === 'complete') { clearTimeout(t); resolve(); } });
+    });
+  }
+  ST.sig.on(function (m) {
+    if (m.type === 'bye') { if (peers[m.from]) { try { peers[m.from].close(); } catch (e) { /* abaikan */ } delete peers[m.from]; stat(); } return; }
+    if (m.type !== 'offer') return;
+    if (!sharing || !stream) { ST.sig.send(m.from, { type: 'unavailable' }); return; }
+    if (peers[m.from]) { try { peers[m.from].close(); } catch (e) { /* abaikan */ } }
+    var pc = new RTCPeerConnection({ iceServers: ST.iceServers() });
+    peers[m.from] = pc;
+    stream.getVideoTracks().forEach(function (t) {
+      var sender = pc.addTrack(t, stream);
+      // Bitrate tinggi supaya teks slide tetap tajam
+      pc.addEventListener('connectionstatechange', function () {
+        if (pc.connectionState !== 'connected' || !sender.getParameters) return;
+        var p = sender.getParameters();
+        if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+        p.encodings[0].maxBitrate = 8000000;
+        p.degradationPreference = $('hint').value === 'detail' ? 'maintain-resolution' : 'maintain-framerate';
+        sender.setParameters(p).catch(function () {});
+      });
+    });
+    pc.onconnectionstatechange = function () {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') { if (peers[m.from] === pc) delete peers[m.from]; }
+      stat();
+    };
+    pc.setRemoteDescription({ type: 'offer', sdp: m.sdp })
+      .then(function () { return pc.createAnswer(); })
+      .then(function (a) { return pc.setLocalDescription(a); })
+      .then(function () { return waitIce(pc, 2500); })
+      .then(function () { return ST.sig.send(m.from, { type: 'answer', sdp: pc.localDescription.sdp }); })
+      .catch(function (e) { if (window.console) console.error(e); });
+  });
+})();
+</script>
+</body>
+</html>

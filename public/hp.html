@@ -114,6 +114,16 @@
     <div class="locked" id="ctrlLocked" hidden>Kontrol timer dari HP dinonaktifkan oleh operator FOH. Anda tetap bisa mengirim pesan.</div>
   </section>
 
+  <section class="card" id="vidCard" hidden>
+    <h2>Output layar</h2>
+    <div class="seg" id="vLayout" style="display:flex">
+      <button data-v="timer" style="flex:1;justify-content:center">Timer</button>
+      <button data-v="source" style="flex:1;justify-content:center">Video</button>
+      <button data-v="mix" style="flex:1;justify-content:center">Video + timer</button>
+    </div>
+    <p class="hint" id="vSrc" style="margin:8px 2px 0;color:var(--muted);font-size:13px"></p>
+  </section>
+
   <section class="card m-doc" id="docCard" hidden>
     <h2>Dokumen &amp; presentasi</h2>
     <select id="dSelect" aria-label="Pilih dokumen"></select>
@@ -163,6 +173,12 @@
 
     $('dBlack').classList.toggle('on', !!s.display.blackout);
     $('dTheme').querySelector('span').textContent = s.display.theme === 'day' ? 'Malam' : 'Siang';
+
+    // Output video
+    var V = s.video || {};
+    $('vidCard').hidden = !allowed || !V.src;
+    Array.prototype.forEach.call($('vLayout').querySelectorAll('button'), function (b) { b.classList.toggle('on', b.dataset.v === V.layout); });
+    $('vSrc').textContent = V.src ? 'Sumber: ' + (V.src.name || V.src.label || 'kamera pertama') : '';
 
     // Dokumen
     var docs = (s.docs || []).filter(function (d) { return d.status === 'ready'; });
@@ -254,6 +270,10 @@
   $('dSelect').addEventListener('change', function (e) { if (e.target.value) act('doc_select', { id: e.target.value }); });
   Array.prototype.forEach.call(document.querySelectorAll('[data-doc]'), function (b) {
     b.addEventListener('click', function () { act(b.dataset.doc); if (navigator.vibrate) navigator.vibrate(15); });
+  });
+  $('vLayout').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-v]');
+    if (b) act('video_layout', { value: b.dataset.v });
   });
   $('dToggle').addEventListener('click', function () { act('doc_toggle'); });
 })();

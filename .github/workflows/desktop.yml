@@ -1,0 +1,51 @@
+# Membuat installer aplikasi desktop Stage Timer (macOS .dmg & Windows .exe).
+# - Jalankan manual: tab Actions → "Aplikasi desktop" → Run workflow (hasil di bagian Artifacts).
+# - Rilis: push tag desktop-v1.0.0 → installer otomatis dilampirkan ke GitHub Releases.
+# Update tampilan & fitur sehari-hari TIDAK perlu installer baru: cukup `firebase deploy`,
+# aplikasi mengambil isi terbaru sendiri. Installer baru hanya bila desktop/ berubah.
+name: Aplikasi desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['desktop-v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            script: dist:mac
+          - os: windows-latest
+            script: dist:win
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run ${{ matrix.script }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stage-timer-${{ matrix.os }}
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.exe
+          if-no-files-found: error
+      - if: startsWith(github.ref, 'refs/tags/desktop-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            desktop/dist/*.dmg
+            desktop/dist/*.exe

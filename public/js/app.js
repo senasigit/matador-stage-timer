@@ -37,19 +37,29 @@
   function ls(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
   function lsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) { /* abaikan */ } }
   function localTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } }
+  var ALPHA = 'abcdefghijkmnpqrstuvwxyz23456789';
+  function randomId(n) {
+    var a = new Uint8Array(n), s = '';
+    (window.crypto || window.msCrypto).getRandomValues(a);
+    for (var i = 0; i < n; i++) s += ALPHA.charAt(a[i] % ALPHA.length);
+    return s;
+  }
   function clean(v) { return v === undefined ? null : JSON.parse(JSON.stringify(v)); }
 
   // ═════════════════════════ Deteksi mode ═════════════════════════
   // Firebase Hosting menyediakan /__/firebase/init.json; server lokal tidak.
-  var db = null;
+  var db = null, auth = null;
+  ST.sigId = randomId(12);
   ST.ready = fetch('/__/firebase/init.json', { cache: 'no-store' })
     .then(function (r) { return r.ok ? r.json() : null; })
     .catch(function () { return null; })
     .then(function (cfg) {
-      if (!cfg || !cfg.projectId) { ST.mode = 'local'; return 'local'; }
+      if (!cfg || !cfg.projectId) { ST.mode = 'local'; readLocalKey(); return localGate().then(function () { return 'local'; }); }
       ST.mode = 'cloud';
       readRoom();
-      return cloudInit(cfg).then(function () { return 'cloud'; }, function (e) {
+      return cloudInit(cfg).then(function () {
+        return ST.skipLogin ? 'cloud' : requireLogin().then(function () { return 'cloud'; });
+      }, function (e) {
         ST.cloudError = e.message;
         ST.toast('Gagal memuat Firebase — cek koneksi internet', 'err');
         return 'cloud';
@@ -68,16 +78,217 @@
   function cloudInit(cfg) {
     var base = '/__/firebase/' + FB_VERSION + '/';
     return loadScript(base + 'firebase-app-compat.js')
-      .then(function () { return loadScript(base + 'firebase-database-compat.js'); })
+      .then(function () { return Promise.all([loadScript(base + 'firebase-database-compat.js'), loadScript(base + 'firebase-auth-compat.js')]); })
       .then(function () {
         if (!cfg.databaseURL) cfg.databaseURL = 'https://' + cfg.projectId + '-default-rtdb.asia-southeast1.firebasedatabase.app';
         ST.databaseURL = cfg.databaseURL;
+        ST.apiKey = cfg.apiKey;
+        ST.emu = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+        // Login lewat domain situs ini sendiri (Firebase Hosting menyediakan /__/auth/handler).
+        if (!ST.emu) cfg.authDomain = location.host;
         var app = window.firebase.apps.length ? window.firebase.app() : window.firebase.initializeApp(cfg);
         db = app.database();
+        auth = app.auth();
+        if (ST.emu) {
+          auth.useEmulator('http://127.0.0.1:9099', { disableWarnings: true });
+          db.useEmulator('127.0.0.1', 9000);
+          ST.databaseURL = 'http://127.0.0.1:9000';
+        }
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
           navigator.serviceWorker.register('/sw.js').catch(function () { /* abaikan */ });
         }
       });
+  }
+
+  // ═════════════════════════ Login Google (mode online) ═════════════════════════
+  // Hanya email yang terdaftar (allow/…) atau admin (admins/…) yang bisa membuka ruang mana pun.
+  ST.emailKey = function (e) { return String(e || '').trim().toLowerCase().replace(/\./g, ','); };
+  var ACC_DAYS = 30;
+
+  function checkAccess(user) {
+    var k = ST.emailKey(user.email);
+    var read = function (p) { return db.ref(p + '/' + k).once('value').then(function (s) { return s.val(); }, function () { return null; }); };
+    return Promise.all([read('admins'), read('allow')]).then(function (v) {
+      return { admin: v[0] === true, allowed: v[0] === true || !!v[1] };
+    });
+  }
+  function accCacheKey(user) { return 'st_acc_' + user.uid; }
+
+  function requireLogin() {
+    return new Promise(function (resolve) {
+      var done = false;
+      function ok(user, acc) {
+        ST.user = { email: user.email, name: user.displayName || '', photo: user.photoURL || '', admin: !!acc.admin, uid: user.uid };
+        hideLogin();
+        if (!done) { done = true; resolve(); }
+      }
+      auth.onAuthStateChanged(function (user) {
+        if (!user) {
+          if (done) { location.reload(); return; }
+          showLogin('login');
+          return;
+        }
+        if (!user.emailVerified) { showLogin('denied', user.email); return; }
+        // Akses terakhir yang sudah dicek: dipakai saat offline, lalu dicek ulang di latar belakang.
+        var cached = null;
+        try { cached = JSON.parse(ls(accCacheKey(user)) || 'null'); } catch (e) { cached = null; }
+        var fresh = cached && cached.allowed && Date.now() - cached.at < ACC_DAYS * 86400000;
+        if (fresh) ok(user, cached);
+        else showLogin('checking', user.email);
+        checkAccess(user).then(function (acc) {
+          if (acc.allowed) {
+            lsSet(accCacheKey(user), JSON.stringify({ allowed: true, admin: acc.admin, at: Date.now() }));
+            if (ST.user) ST.user.admin = acc.admin;
+            ok(user, acc);
+          } else {
+            lsSet(accCacheKey(user), '');
+            if (done) { auth.signOut(); return; }
+            showLogin('denied', user.email);
+          }
+        });
+      });
+    });
+  }
+
+  ST.signIn = function () {
+    var p = new window.firebase.auth.GoogleAuthProvider();
+    p.setCustomParameters({ prompt: 'select_account' });
+    return auth.signInWithPopup(p).catch(function (e) {
+      var code = e && e.code;
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') return auth.signInWithRedirect(p);
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+        ST.toast(code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found'
+          ? 'Login Google belum diaktifkan di Firebase Console' : 'Login gagal: ' + ((e && e.message) || code), 'err');
+      }
+    });
+  };
+  ST.signOut = function () {
+    if (ST.mode === 'local') {
+      return fetch('/api/app/logout', { method: 'POST', headers: ST.pinHeader() }).then(function () { location.reload(); });
+    }
+    if (ST.user) lsSet('st_acc_' + ST.user.uid, '');
+    return auth ? auth.signOut().then(function () { location.reload(); }) : Promise.resolve();
+  };
+  ST.getRefreshToken = function () {
+    var u = auth && auth.currentUser;
+    return u ? u.getIdToken().then(function () { return u.refreshToken; }) : Promise.resolve('');
+  };
+
+  // Daftar email kru (khusus admin)
+  ST.watchAllowed = function (fn) {
+    var ref = db.ref('allow');
+    var cb = ref.on('value', function (s) {
+      var v = s.val() || {}, out = [];
+      for (var k in v) out.push({ key: k, email: k.replace(/,/g, '.'), at: (v[k] && v[k].at) || 0 });
+      out.sort(function (a, b) { return a.email < b.email ? -1 : 1; });
+      fn(out);
+    }, function () { fn(null); });
+    return function () { ref.off('value', cb); };
+  };
+  ST.setAllowed = function (email, on) {
+    email = String(email || '').trim().toLowerCase();
+    if (!/^[^\s@#$\[\]\/]+@[^\s@#$\[\]\/]+\.[a-z]{2,}$/.test(email)) return Promise.resolve({ ok: false, error: 'Alamat email tidak valid' });
+    var ref = db.ref('allow/' + ST.emailKey(email));
+    var p = on ? ref.set({ at: window.firebase.database.ServerValue.TIMESTAMP, by: (ST.user && ST.user.email) || '' }) : ref.remove();
+    return p.then(function () { return { ok: true }; }, function (e) { return { ok: false, error: (e && e.message) || 'Gagal' }; });
+  };
+
+  // ---------- Layar login ----------
+  var loginEl = null;
+  function showLogin(kind, email) {
+    function draw() {
+      if (!loginEl) {
+        loginEl = document.createElement('div');
+        loginEl.id = 'st-login';
+        loginEl.setAttribute('style', 'position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:24px;background:#0b0d11;color:#eef1f5;font-family:Arial,Helvetica,sans-serif;text-align:center');
+        document.body.appendChild(loginEl);
+      }
+      var btn = 'display:inline-flex;align-items:center;gap:10px;height:48px;padding:0 22px;border-radius:10px;border:0;font:bold 16px Arial,Helvetica,sans-serif;cursor:pointer;';
+      var html = '<div style="max-width:440px;width:100%;background:#161a21;border:1px solid #262c36;border-radius:18px;padding:34px 28px">' +
+        '<div style="width:56px;height:56px;margin:0 auto 14px;border-radius:14px;background:#fff;color:#000;display:grid;place-items:center;font-size:30px;font-weight:bold">⏱</div>' +
+        '<div style="font-size:22px;font-weight:bold;letter-spacing:.04em">STAGE TIMER</div>' +
+        '<div style="font-size:13px;color:#8c96a5;margin:4px 0 24px">Matador TV · khusus kru</div>';
+      if (kind === 'checking') {
+        html += '<div style="color:#8c96a5">Memeriksa akses ' + escHtml(email) + '…</div>';
+      } else if (kind === 'denied') {
+        html += '<div style="font-size:16px;font-weight:bold;color:#ff8a8a;margin-bottom:8px">Akun belum diizinkan</div>' +
+          '<div style="font-size:14px;color:#aab3c2;line-height:1.5;margin-bottom:20px"><b>' + escHtml(email) + '</b> belum terdaftar sebagai kru. Minta admin menambahkan email ini di <i>Pengaturan → Akun &amp; akses</i>.</div>' +
+          '<button id="st-login-out" style="' + btn + 'background:#1d222b;color:#eef1f5;border:1px solid #343c4a">Ganti akun</button>';
+      } else {
+        html += '<div id="st-login-txt" style="font-size:14px;color:#aab3c2;margin-bottom:20px">Masuk dengan akun Google (Gmail) yang terdaftar sebagai kru.</div>' +
+          '<button id="st-login-go" style="' + btn + 'background:#fff;color:#1f1f1f">' +
+          '<svg width="20" height="20" viewBox="0 0 48 48"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.4 5.7c4.3-4 6.9-9.9 6.9-17.1z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.4-5.7c-2.1 1.4-4.8 2.2-8.5 2.2-6.3 0-11.6-4.1-13.5-9.9l-7.9 6.1C6.6 42.6 14.6 48 24 48z"/></svg>' +
+          'Masuk dengan Google</button>';
+      }
+      html += '</div>';
+      loginEl.dataset.kind = kind;
+      loginEl.innerHTML = html;
+      var go = document.getElementById('st-login-go');
+      if (go) go.onclick = ST.signIn;
+      var out = document.getElementById('st-login-out');
+      if (out) out.onclick = function () { auth.signOut(); };
+    }
+    if (document.body) draw(); else document.addEventListener('DOMContentLoaded', draw);
+  }
+  function hideLogin() { if (loginEl && loginEl.parentNode) loginEl.parentNode.removeChild(loginEl); loginEl = null; }
+  function escHtml(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  // ═════════════════════════ Mode lokal: kunci perangkat & login aplikasi ═════════════════════════
+  // Perangkat lain di jaringan (layar, HP, laptop lain) harus membuka link yang memuat kunci k=…
+  ST.localKey = '';
+  function readLocalKey() {
+    var h = parseQs(location.hash), q = parseQs(location.search);
+    var k = String(h.k || q.k || '').toLowerCase();
+    if (/^[a-z0-9]{16,64}$/.test(k)) lsSet('st_lkey', k);
+    else k = ls('st_lkey');
+    ST.localKey = /^[a-z0-9]{16,64}$/.test(k) ? k : '';
+  }
+  // Link baru dengan kunci lain ditempel di tab yang sama → muat ulang memakai kunci itu
+  window.addEventListener('hashchange', function () {
+    var k = String(parseQs(location.hash).k || '').toLowerCase();
+    if (ST.mode !== 'cloud' && /^[a-z0-9]{16,64}$/.test(k) && k !== ST.localKey) { lsSet('st_lkey', k); location.reload(); }
+  });
+  function localGate() {
+    return fetch('/api/app/status', { cache: 'no-store', headers: ST.pinHeader() })
+      .then(function (r) { return r.json(); })
+      .catch(function () { return null; })
+      .then(function (st) {
+        if (!st) return; // server belum menjawab: biarkan koneksi biasa mencoba ulang
+        ST.app = st;
+        if (st.key && !ST.localKey) { ST.localKey = st.key; }
+        if (st.needLogin) return waitAppLogin(st);
+        if (!st.keyOk) {
+          ST.block('Perangkat belum dipasangkan', 'Buka link atau scan QR dari controller FOH (tombol Hubungkan HP). Link tersebut memuat kunci akses untuk perangkat ini.');
+          return new Promise(function () {});
+        }
+      });
+  }
+  function waitAppLogin(st) {
+    showAppLogin(st);
+    return new Promise(function () {
+      setInterval(function () {
+        fetch('/api/app/status', { cache: 'no-store', headers: ST.pinHeader() }).then(function (r) { return r.json(); })
+          .then(function (j) { if (j && !j.needLogin) location.reload(); }, function () {});
+      }, 2000);
+    });
+  }
+  function showAppLogin(st) {
+    function draw() {
+      showLogin('login');
+      var go = document.getElementById('st-login-go');
+      if (!go) return;
+      document.getElementById('st-login-txt').textContent = st.local
+        ? 'Aplikasi ini perlu login sekali dengan akun Google kru. Browser akan terbuka untuk login, lalu kembali ke sini otomatis. Setelah itu bisa dipakai tanpa internet.'
+        : 'Login dilakukan di komputer FOH (yang menjalankan aplikasi).';
+      if (!st.local) { go.style.display = 'none'; return; }
+      go.onclick = function () {
+        fetch('/api/app/login-start', { method: 'POST' }).then(function (r) { return r.json(); }).then(function (j) {
+          if (j && j.url) { window.open(j.url, '_blank'); ST.toast('Lanjutkan login di browser yang terbuka'); }
+          else ST.toast((j && j.error) || 'Tidak bisa memulai login', 'err');
+        }, function () { ST.toast('Server tidak menjawab', 'err'); });
+      };
+    }
+    if (document.body) draw(); else document.addEventListener('DOMContentLoaded', draw);
   }
 
   // ═════════════════════════ Ruang (mode online) ═════════════════════════
@@ -111,7 +322,7 @@
 
   /** Link ke halaman lain. withKey = sertakan kunci kontrol (controller & HP). */
   ST.link = function (page, withKey, query) {
-    if (ST.mode !== 'cloud') return page + (query || '');
+    if (ST.mode !== 'cloud') return page + (query || '') + (ST.localKey ? '#k=' + ST.localKey : '');
     var h = '#r=' + ST.room.id + (withKey && ST.room.key ? '&k=' + ST.room.key : '');
     return location.origin + page + (query || '') + h;
   };
@@ -121,13 +332,6 @@
     try { history.replaceState(null, '', location.pathname + location.search + h); } catch (e) { /* abaikan */ }
   }
 
-  var ALPHA = 'abcdefghijkmnpqrstuvwxyz23456789';
-  function randomId(n) {
-    var a = new Uint8Array(n), s = '';
-    (window.crypto || window.msCrypto).getRandomValues(a);
-    for (var i = 0; i < n; i++) s += ALPHA.charAt(a[i] % ALPHA.length);
-    return s;
-  }
   function proof() {
     return { k: ST.room.key, t: window.firebase.database.ServerValue.TIMESTAMP };
   }
@@ -225,7 +429,7 @@
 
     function open() {
       if (es) { try { es.close(); } catch (e) { /* abaikan */ } }
-      es = new EventSource('/events?role=' + encodeURIComponent(role));
+      es = new EventSource(ST.remoteBase + '/events?role=' + encodeURIComponent(role) + '&sid=' + ST.sigId + (ST.localKey ? '&k=' + ST.localKey : ''));
       es.onopen = function () { lastSeen = Date.now(); setConnected(true); syncTime(); };
       es.onmessage = function (e) {
         lastSeen = Date.now();
@@ -237,6 +441,10 @@
         scheduleSweep();
       };
       es.addEventListener('ping', function () { lastSeen = Date.now(); });
+      es.addEventListener('sig', function (e) {
+        var m; try { m = JSON.parse(e.data); } catch (err) { return; }
+        sigDeliver(m);
+      });
       es.onerror = function () { setConnected(false); };
     }
 
@@ -256,6 +464,7 @@
   var dropped = false;
   var saveCacheTimer = null;
   var counts = { display: 0, controller: 0, remote: 0 };
+  var cloudShares = [], cloudDevices = [];
 
   function cloudState() {
     var s = {};
@@ -267,6 +476,8 @@
     s.cloud = true;
     s.version = 'online';
     s.bridge = { enabled: false, roomId: '', apiKeySet: false, status: 'off', statusText: '', statusAt: 0 };
+    s.shares = cloudShares;
+    s.devices = cloudDevices;
     return s;
   }
 
@@ -348,6 +559,28 @@
     });
 
     if (role === 'controller' && ST.room.key) listenCommands(R, ST.room.key);
+
+    // Share layar yang aktif & kamera yang tersedia di komputer layar
+    db.ref('rooms/' + R + '/shares').on('value', function (snap) {
+      var v = snap.val() || {};
+      cloudShares = Object.keys(v).map(function (k) { return { id: k, name: String((v[k] && v[k].name) || 'Laptop') }; });
+      if (raw) emit(cloudState());
+    });
+    db.ref('rooms/' + R + '/dev').on('value', function (snap) {
+      var v = snap.val() || {}, seen = {};
+      cloudDevices = [];
+      Object.keys(v).forEach(function (k) {
+        (E.toArray(v[k] && v[k].cams) || []).forEach(function (c) { if (c && !seen[c]) { seen[c] = 1; cloudDevices.push(String(c)); } });
+      });
+      if (raw) emit(cloudState());
+    });
+    var inbox = db.ref('rooms/' + R + '/sig/' + ST.sigId);
+    inbox.onDisconnect().remove();
+    inbox.on('child_added', function (snap) {
+      var m = snap.val();
+      snap.ref.remove();
+      if (m) sigDeliver(m);
+    });
   }
 
   // Perintah dari QLab / Companion lewat REST (mode online) — dijalankan oleh controller yang terbuka.
@@ -376,9 +609,7 @@
   function setPin(p) { lsSet('st_pin', p); }
 
   function post(action, params, retried, silent) {
-    var headers = { 'Content-Type': 'application/json' };
-    var pin = getPin();
-    if (pin) headers['X-Pin'] = pin;
+    var headers = Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader());
     return fetch('/api/action', {
       method: 'POST',
       headers: headers,
@@ -436,7 +667,12 @@
       return mode === 'cloud' ? cloudExec(action, params, ST.from, silent) : post(action, params, false, silent);
     });
   };
-  ST.pinHeader = function () { var p = getPin(); return p ? { 'X-Pin': p } : {}; };
+  ST.pinHeader = function () {
+    var h = {}, p = getPin();
+    if (p) h['X-Pin'] = p;
+    if (ST.localKey) h['X-Key'] = ST.localKey;
+    return h;
+  };
   ST.askPin = function () {
     var p = window.prompt('Masukkan PIN Stage Timer:');
     if (p) { setPin(p.trim()); return true; }
@@ -538,7 +774,7 @@
   ST.docUrl = function (doc) {
     var fid = doc.file || doc.id;
     if (ST.mode !== 'cloud') {
-      var u = '/media/' + encodeURIComponent(doc.file);
+      var u = '/media/' + encodeURIComponent(doc.file) + (ST.localKey ? '?k=' + ST.localKey : '');
       urlDone[fid] = u;
       urlCache[fid] = Promise.resolve(u);
       return urlCache[fid];
@@ -651,6 +887,51 @@
       if (window.caches) caches.delete(FILE_CACHE).catch(function () { /* abaikan */ });
       return { ok: true };
     }, function (e) { return { ok: false, error: (e && e.message) || 'Gagal menghapus' }; });
+  };
+
+  // ═════════════════════════ Sinyal WebRTC, share layar, daftar kamera ═════════════════════════
+  var sigHandlers = [];
+  function sigDeliver(m) { for (var i = 0; i < sigHandlers.length; i++) { try { sigHandlers[i](m); } catch (e) { if (window.console) console.error(e); } } }
+  ST.sig = {
+    on: function (fn) { sigHandlers.push(fn); },
+    send: function (to, msg) {
+      msg = Object.assign({}, msg, { from: ST.sigId });
+      return ST.ready.then(function (mode) {
+        if (mode === 'cloud') {
+          msg.t = window.firebase.database.ServerValue.TIMESTAMP;
+          return db.ref('rooms/' + ST.room.id + '/sig/' + to).push(clean(msg));
+        }
+        return fetch(ST.remoteBase + '/api/sig', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ to: to, msg: msg }) });
+      });
+    }
+  };
+  ST.remoteBase = '';
+  /** Umumkan share layar dari perangkat ini. */
+  ST.publishShare = function (name, on) {
+    return ST.ready.then(function (mode) {
+      if (mode === 'cloud') {
+        var ref = db.ref('rooms/' + ST.room.id + '/shares/' + ST.sigId);
+        if (!on) return ref.remove();
+        ref.onDisconnect().remove();
+        return ref.set({ name: String(name || 'Laptop').slice(0, 60), at: window.firebase.database.ServerValue.TIMESTAMP });
+      }
+      return fetch(ST.remoteBase + '/api/share', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ sid: ST.sigId, name: name, on: !!on }) });
+    });
+  };
+  /** Laporkan kamera / capture card yang terpasang di perangkat ini (nama saja). */
+  ST.reportDevices = function (cams) {
+    return ST.ready.then(function (mode) {
+      if (mode === 'cloud') {
+        if (!db || !ST.room.id) return;
+        var ref = db.ref('rooms/' + ST.room.id + '/dev/' + ST.sigId);
+        ref.onDisconnect().remove();
+        return ref.set({ cams: cams.slice(0, 20), at: window.firebase.database.ServerValue.TIMESTAMP }).catch(function () {});
+      }
+      return fetch('/api/devices', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ sid: ST.sigId, cams: cams.slice(0, 20) }) }).catch(function () {});
+    });
+  };
+  ST.iceServers = function () {
+    return ST.mode === 'cloud' ? [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] : [];
   };
 
   // ═════════════════════════ Notifikasi kecil ═════════════════════════

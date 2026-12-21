@@ -183,6 +183,36 @@
     }
   }
 
+  // ───────── Sumber video (kamera / capture card / share layar) ─────────
+  var VIDEO_LAYOUTS = ['timer', 'source', 'mix'];
+  var VIDEO_POS = ['tl', 'tc', 'tr', 'ml', 'mc', 'mr', 'bl', 'bc', 'br'];
+  function defaultVideo() {
+    return { layout: 'timer', src: null, fit: 'contain', pos: 'br', size: 24, bg: 70, title: true };
+  }
+  function cleanVideoSrc(v) {
+    if (!v || typeof v !== 'object') return null;
+    var type = v.type === 'share' ? 'share' : v.type === 'device' ? 'device' : '';
+    if (!type) return null;
+    var src = { type: type, label: str(v.label, 120), id: str(v.id, 64), name: str(v.name, 80) };
+    if (type === 'share' && !/^[a-z0-9]{6,32}$/.test(src.id)) return null;
+    return src;
+  }
+  function applyVideo(V, p) {
+    if (p.fit !== undefined) { if (!inList(['contain', 'cover'], p.fit)) throw new Error('fit: contain / cover'); V.fit = p.fit; }
+    if (p.pos !== undefined) { if (!inList(VIDEO_POS, p.pos)) throw new Error('Posisi tidak valid'); V.pos = p.pos; }
+    if (p.size !== undefined && p.size !== '') V.size = clamp(Math.round(num(p.size)), 8, 90);
+    if (p.bg !== undefined && p.bg !== '') V.bg = clamp(Math.round(num(p.bg)), 0, 100);
+    if (p.title !== undefined) V.title = truthy(p.title);
+  }
+  function cleanVideo(raw) {
+    var V = defaultVideo();
+    if (!raw || typeof raw !== 'object') return V;
+    V.src = cleanVideoSrc(raw.src);
+    V.layout = inList(VIDEO_LAYOUTS, raw.layout) && V.src ? raw.layout : 'timer';
+    try { applyVideo(V, { fit: inList(['contain', 'cover'], raw.fit) ? raw.fit : undefined, pos: inList(VIDEO_POS, raw.pos) ? raw.pos : undefined, size: raw.size, bg: raw.bg, title: raw.title === undefined ? undefined : !!raw.title }); } catch (e) { /* abaikan */ }
+    return V;
+  }
+
   function defaultState() {
     var rundown = [
       cleanTimer({ title: 'Opening', duration: 180 }),
@@ -202,6 +232,7 @@
       docs: [],
       media: { docId: null, page: 1, visible: false, pip: true },
       logos: { event: null, team: null },
+      video: defaultVideo(),
       bridge: { enabled: false, roomId: '', apiKey: '', messageId: '' },
       sync: { link: '' }
     };
@@ -288,6 +319,7 @@
       LOGO_SLOTS.forEach(function (k) { s.logos[k] = cleanAsset(raw.logos[k], opts); });
     }
     if (raw.sync) s.sync.link = str(raw.sync.link, 400);
+    if (raw.video) s.video = cleanVideo(raw.video);
     if (raw.bridge) {
       s.bridge.enabled = !!raw.bridge.enabled;
       s.bridge.roomId = str(raw.bridge.roomId, 40);
@@ -564,6 +596,24 @@
       if (S.logos[p.slot]) c.removedDocs.push(S.logos[p.slot]);
       S.logos[p.slot] = null;
     },
+    // Tampilan output: timer saja / sumber video saja / video + timer (mix)
+    video_layout: function (S, p) {
+      var map = { video: 'source', sumber: 'source', camera: 'source', kamera: 'source', overlay: 'mix', campur: 'mix', normal: 'timer' };
+      var v = String(first(p.value, p.layout, 'toggle')).toLowerCase();
+      v = map[v] || v;
+      if (v === 'toggle') v = S.video.layout === 'timer' ? 'source' : 'timer';
+      if (!inList(VIDEO_LAYOUTS, v)) throw new Error('Tampilan: timer / source / mix');
+      if (v !== 'timer' && !S.video.src) throw new Error('Pilih sumber video dulu');
+      S.video.layout = v;
+    },
+    video_source: function (S, p) {
+      if (p.clear || p.type === '' || p.type === null) { S.video.src = null; S.video.layout = 'timer'; return; }
+      var src = cleanVideoSrc(p);
+      if (!src) throw new Error('Sumber video tidak valid');
+      S.video.src = src;
+      if (p.layout !== undefined && inList(VIDEO_LAYOUTS, p.layout)) S.video.layout = p.layout;
+    },
+    video_overlay: function (S, p) { applyVideo(S.video, p); },
     style_reset: function (S) {
       STYLE_KEYS.forEach(function (k) { S.display[k] = DEFAULT_DISPLAY[k]; });
     },
@@ -592,6 +642,7 @@
     on_air: 'onair', bright: 'brightness', mode: 'theme',
     doc_previous: 'doc_prev', doc_back: 'doc_prev', doc_goto: 'doc_page', doc_off: 'doc_hide',
     slide_next: 'doc_next', slide_prev: 'doc_prev', slide_previous: 'doc_prev', slide_page: 'doc_page',
+    video: 'video_layout', layout: 'video_layout', output: 'video_layout',
     slide_goto: 'doc_page', slide_show: 'doc_show', slide_hide: 'doc_hide', slide_toggle: 'doc_toggle'
   };
   function normalizeAction(a) {
@@ -608,7 +659,8 @@
     'start', 'go', 'pause', 'toggle', 'reset', 'next', 'prev', 'load', 'add', 'sub', 'set',
     'message', 'message_hide', 'message_toggle', 'message_clear',
     'flash', 'blackout', 'onair', 'theme', 'brightness', 'view',
-    'doc_show', 'doc_select', 'doc_hide', 'doc_toggle', 'doc_next', 'doc_prev', 'doc_page', 'doc_pip'
+    'doc_show', 'doc_select', 'doc_hide', 'doc_toggle', 'doc_next', 'doc_prev', 'doc_page', 'doc_pip',
+    'video_layout'
   ];
   var MESSAGE_ACTIONS = ['message', 'message_hide', 'message_toggle', 'message_clear'];
   function isExternal(name) { return inList(EXTERNAL, name); }
@@ -641,7 +693,7 @@
 
   return {
     MODES: MODES, COLORS: COLORS, DEFAULT_PRESETS: DEFAULT_PRESETS, DEFAULT_DISPLAY: DEFAULT_DISPLAY,
-    STYLE_KEYS: STYLE_KEYS, LOGO_SLOTS: LOGO_SLOTS, lyricSections: lyricSections, cleanAsset: cleanAsset,
+    STYLE_KEYS: STYLE_KEYS, VIDEO_POS: VIDEO_POS, defaultVideo: defaultVideo, LOGO_SLOTS: LOGO_SLOTS, lyricSections: lyricSections, cleanAsset: cleanAsset,
     EXTERNAL: EXTERNAL,
     setUid: function (fn) { uidFn = fn; },
     uid: uid, str: str, first: first, truthy: truthy, hasTarget: hasTarget, toArray: toArray,

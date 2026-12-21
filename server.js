@@ -27,7 +27,12 @@ const PORT = toInt(process.env.PORT, 3000);
 const OSC_PORT = toInt(process.env.OSC_PORT, 7777);
 const PIN = String(process.env.PIN || '').trim();
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const DATA_DIR = path.join(__dirname, 'data');
+const DATA_DIR = process.env.ST_DATA_DIR || path.join(__dirname, 'data');
+const SECURE_FILE = path.join(DATA_DIR, 'secure.json');
+const APP = process.env.ST_APP === '1';            // dijalankan dari aplikasi desktop: wajib login Google
+const ONLINE = String(process.env.ST_ONLINE || 'https://matador-stage-timer.web.app').replace(/\/+$/, '');
+const EMU = process.env.ST_EMU === '1';            // uji dengan Firebase Emulator
+const LOGIN_DAYS = 30;
 const DATA_FILE = path.join(DATA_DIR, 'state.json');
 const MEDIA_DIR = path.join(DATA_DIR, 'media');
 const MAX_UPLOAD = 300 * 1024 * 1024;
@@ -61,6 +66,45 @@ function loadState() {
 }
 
 const state = loadState();
+
+// ───────────────────────────── Kunci perangkat & login (tidak pernah dikirim ke browser lain) ─────────────────────────────
+function loadSecure() {
+  let j = {};
+  try { j = JSON.parse(fs.readFileSync(SECURE_FILE, 'utf8')) || {}; } catch (e) { j = {}; }
+  if (!/^[a-z0-9]{24,64}$/.test(j.key || '')) j.key = randomKey(24);
+  if (!j.login || typeof j.login !== 'object' || !j.login.rt) j.login = null;
+  return j;
+}
+function randomKey(n) {
+  const A = 'abcdefghijkmnpqrstuvwxyz23456789';
+  return Array.from(crypto.randomBytes(n), b => A[b % A.length]).join('');
+}
+const secure = loadSecure();
+function saveSecure() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(SECURE_FILE, JSON.stringify(secure, null, 2), { mode: 0o600 });
+  } catch (e) { console.error('Gagal menyimpan secure.json:', e.message); }
+}
+saveSecure();
+const loggedIn = () => !!(secure.login && Date.now() - (secure.login.verifiedAt || 0) < LOGIN_DAYS * 86400000);
+const needLogin = () => APP && !loggedIn();
+
+function isLocalReq(req) {
+  const a = String(req.socket.remoteAddress || '');
+  return a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+}
+function keyOk(req, q) {
+  if (isLocalReq(req)) return true;
+  const k = String(req.headers['x-key'] || (q && q.k) || '').toLowerCase();
+  return k.length === secure.key.length && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(secure.key));
+}
+/** Cek akses: login aplikasi (mode aplikasi) + kunci perangkat (perangkat lain di jaringan). */
+function gate(req, q) {
+  if (needLogin()) return { code: 401, error: 'Aplikasi belum login — masuk dengan akun Google kru di komputer FOH', login: true };
+  if (!keyOk(req, q)) return { code: 403, error: 'Perangkat belum dipasangkan — buka link / scan QR dari controller FOH', key: true };
+  return null;
+}
 let saveTimer = null;
 
 function saveNow() {
@@ -130,6 +174,13 @@ function exec(action, params, from) {
 // ───────────────────────────── Real-time (SSE) ─────────────────────────────
 
 const clients = new Set();
+const shares = new Map();   // sid → { sid, name }  (share layar yang aktif)
+const devices = new Map();  // sid → [nama kamera]    (kamera di komputer layar)
+function sendSig(to, msg) {
+  let n = 0;
+  for (const c of clients) if (c.sid === to) { c.res.write('event: sig\ndata: ' + JSON.stringify(msg) + '\n\n'); n++; }
+  return n;
+}
 
 function clientCounts() {
   const c = { display: 0, controller: 0, remote: 0 };
@@ -157,6 +208,11 @@ function publicState() {
       team: state.logos.team && { id: state.logos.team.id, file: state.logos.team.file, mime: state.logos.team.mime, size: state.logos.team.size },
     },
     sync: { linkSet: !!state.sync.link, room: linkRoom(state.sync.link), busy: onlineBusy },
+    video: state.video,
+    shares: [...shares.values()].map(x => ({ id: x.sid, name: x.name })),
+    devices: [...new Set([...devices.values()].flat())],
+    access: { key: secure.key },
+    account: { app: APP, email: secure.login ? secure.login.email : '', loggedIn: loggedIn() },
     bridge: {
       enabled: b.enabled, roomId: b.roomId, apiKeySet: !!b.apiKey,
       status: bridgeStatus.state, statusText: bridgeStatus.text, statusAt: bridgeStatus.at,
@@ -191,12 +247,18 @@ function handleSse(req, res, u) {
     'Cache-Control': 'no-cache, no-transform',
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no',
+    'Access-Control-Allow-Origin': '*',
   });
   res.write('retry: 1500\n\n');
-  const c = { res, role };
+  const sid = /^[a-z0-9]{6,32}$/.test(u.searchParams.get('sid') || '') ? u.searchParams.get('sid') : '';
+  const c = { res, role, sid, local: isLocalReq(req) };
   clients.add(c);
   broadcast();
-  req.on('close', () => { clients.delete(c); broadcast(); });
+  req.on('close', () => {
+    clients.delete(c);
+    if (sid && ![...clients].some(x => x.sid === sid)) { shares.delete(sid); devices.delete(sid); }
+    broadcast();
+  });
 }
 
 setInterval(() => {
@@ -304,6 +366,7 @@ const POSITIONAL = {
   flash: ['count'], blackout: ['on'], onair: ['on'],
   theme: ['value'], brightness: ['value'], view: ['value'],
   doc_show: ['index', 'page'], doc_select: ['index'], doc_page: ['page'], doc_pip: ['on'],
+  video_layout: ['value'],
 };
 
 function readOscString(buf, off) {
@@ -401,11 +464,13 @@ const ROUTES = {
   '/controller': 'controller.html', '/foh': 'controller.html',
   '/display': 'display.html', '/layar': 'display.html',
   '/hp': 'hp.html', '/remote': 'hp.html',
+  '/share': 'share.html', '/app-login-done': 'app-login-done.html',
 };
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, X-Pin',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Pin, X-Key',
+  'Access-Control-Allow-Private-Network': 'true',
 };
 
 function sendJson(res, code, obj) {
@@ -478,6 +543,9 @@ async function handleApi(req, res, u, pathname) {
   const sub = pathname.slice(5).replace(/\/+$/, '');
 
   if (sub === 'time') return sendJson(res, 200, { now: Date.now() });
+  if (sub.startsWith('app/')) return handleAppApi(req, res, q, sub);
+  const g = gate(req, q);
+  if (g) return sendJson(res, g.code, { ok: false, error: g.error, login: !!g.login, key: !!g.key });
   if (sub === 'status') return sendJson(res, 200, statusJson());
   if (sub === 'state') return sendJson(res, 200, publicState());
   if (sub === 'info') {
@@ -492,6 +560,28 @@ async function handleApi(req, res, u, pathname) {
   if (sub === 'upload') {
     if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Gunakan POST' });
     return handleUpload(req, res, q);
+  }
+
+  // Sinyal WebRTC (share layar lewat jaringan) & daftar kamera
+  if (sub === 'sig' || sub === 'share' || sub === 'devices') {
+    if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Gunakan POST' });
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 256 * 1024)) || '{}'); } catch (e) { return sendJson(res, 400, { ok: false, error: 'JSON tidak valid' }); }
+    const sid = String(body.sid || '');
+    if (sub === 'sig') {
+      const to = String(body.to || '');
+      if (!/^[a-z0-9]{6,32}$/.test(to) || !body.msg || typeof body.msg !== 'object') return sendJson(res, 400, { ok: false, error: 'Data sinyal tidak valid' });
+      return sendJson(res, 200, { ok: true, delivered: sendSig(to, body.msg) });
+    }
+    if (!/^[a-z0-9]{6,32}$/.test(sid)) return sendJson(res, 400, { ok: false, error: 'sid tidak valid' });
+    if (sub === 'share') {
+      if (body.on) shares.set(sid, { sid, name: str(body.name || 'Laptop', 60) });
+      else shares.delete(sid);
+    } else {
+      devices.set(sid, (Array.isArray(body.cams) ? body.cams : []).slice(0, 20).map(c => str(c, 120)).filter(Boolean));
+    }
+    broadcast();
+    return sendJson(res, 200, { ok: true });
   }
 
   if (sub === 'online/pull' || sub === 'online/push') {
@@ -540,6 +630,101 @@ async function handleApi(req, res, u, pathname) {
 
 function commit() { state.rev++; broadcast(); scheduleSave(); }
 
+// ───────────────────────────── Login Google untuk server lokal / aplikasi desktop ─────────────────────────────
+// Browser biasa membuka situs online → login Google → kembali ke http://127.0.0.1:PORT/app-login-done
+// membawa refresh token. Server menukarnya dengan ID token untuk mengecek daftar kru & sinkron.
+let fbCfg = null, tokCache = null, loginNonce = null;
+async function firebaseCfg() {
+  if (fbCfg) return fbCfg;
+  const r = await fetch(ONLINE + '/__/firebase/init.json', { signal: AbortSignal.timeout(15000) });
+  const j = await r.json();
+  if (!j || !j.apiKey) throw new Error('Konfigurasi online tidak ditemukan');
+  fbCfg = { apiKey: j.apiKey, db: EMU ? 'http://127.0.0.1:9000' : (j.databaseURL || `https://${j.projectId}-default-rtdb.asia-southeast1.firebasedatabase.app`) };
+  return fbCfg;
+}
+async function exchange(rt) {
+  const cfg = await firebaseCfg();
+  const base = EMU ? 'http://127.0.0.1:9099/securetoken.googleapis.com' : 'https://securetoken.googleapis.com';
+  const r = await fetch(`${base}/v1/token?key=${encodeURIComponent(cfg.apiKey)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: rt }), signal: AbortSignal.timeout(15000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.id_token) { const e = new Error('Sesi login tidak berlaku lagi — masuk ulang'); e.denied = r.status === 400; throw e; }
+  const payload = JSON.parse(Buffer.from(j.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+  return { idToken: j.id_token, refreshToken: j.refresh_token || rt, email: String(payload.email || '').toLowerCase(), verified: !!payload.email_verified, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 };
+}
+async function checkAllowed(t) {
+  const cfg = await firebaseCfg();
+  const k = t.email.replace(/\./g, ',');
+  const q = `auth=${encodeURIComponent(t.idToken)}${EMU ? '&ns=matador-stage-timer-default-rtdb' : ''}`;
+  const get = p => fetch(`${cfg.db}/${p}/${encodeURIComponent(k)}.json?${q}`, { signal: AbortSignal.timeout(15000) }).then(r => (r.ok ? r.json() : null));
+  const [adm, al] = await Promise.all([get('admins'), get('allow')]);
+  return adm === true || !!al;
+}
+async function verifyLogin(rt) {
+  const t = await exchange(rt);
+  if (!t.verified || !t.email) throw new Error('Email akun Google belum terverifikasi');
+  if (!(await checkAllowed(t))) { const e = new Error(`${t.email} belum terdaftar sebagai kru — minta admin menambahkan di Pengaturan → Akses kru`); e.denied = true; throw e; }
+  secure.login = { email: t.email, rt: t.refreshToken, verifiedAt: Date.now() };
+  tokCache = { token: t.idToken, exp: t.exp };
+  saveSecure();
+  return t.email;
+}
+async function idToken() {
+  if (!secure.login) return '';
+  if (tokCache && tokCache.exp - Date.now() > 120000) return tokCache.token;
+  const t = await exchange(secure.login.rt);
+  secure.login.rt = t.refreshToken;
+  tokCache = { token: t.idToken, exp: t.exp };
+  return t.idToken;
+}
+function recheckLogin() {
+  if (!secure.login) return;
+  verifyLogin(secure.login.rt).then(() => broadcast(), e => {
+    if (e.denied) { console.warn('[login]', e.message); secure.login = null; tokCache = null; saveSecure(); broadcast(); }
+  });
+}
+
+async function handleAppApi(req, res, q, sub) {
+  const local = isLocalReq(req);
+  if (sub === 'app/status') {
+    return sendJson(res, 200, {
+      ok: true, app: APP, local, needLogin: needLogin(), loggedIn: loggedIn(),
+      email: local && secure.login ? secure.login.email : '', keyOk: keyOk(req, q), key: local ? secure.key : undefined,
+    });
+  }
+  if (!local) return sendJson(res, 403, { ok: false, error: 'Hanya dari komputer FOH' });
+  if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Gunakan POST' });
+  if (sub === 'app/login-start') {
+    loginNonce = { n: randomKey(20), at: Date.now() };
+    return sendJson(res, 200, { ok: true, url: `${ONLINE}/app-login#port=${PORT}&n=${loginNonce.n}` });
+  }
+  if (sub === 'app/login-finish') {
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 16 * 1024)) || '{}'); } catch (e) { /* abaikan */ }
+    if (!loginNonce || body.n !== loginNonce.n || Date.now() - loginNonce.at > 15 * 60000) return sendJson(res, 400, { ok: false, error: 'Permintaan login kedaluwarsa — ulangi dari aplikasi' });
+    loginNonce = null;
+    try {
+      const email = await verifyLogin(String(body.rt || ''));
+      broadcast();
+      return sendJson(res, 200, { ok: true, email });
+    } catch (e) { return sendJson(res, 403, { ok: false, error: e.message }); }
+  }
+  if (sub === 'app/rekey') {
+    secure.key = randomKey(24); saveSecure();
+    // Putuskan perangkat jaringan yang memakai kunci lama; mereka harus dibuka ulang dengan link baru.
+    for (const c of [...clients]) if (!c.local) { try { c.res.end(); } catch (e) { /* abaikan */ } }
+    broadcast();
+    return sendJson(res, 200, { ok: true, key: secure.key });
+  }
+  if (sub === 'app/logout') {
+    secure.login = null; tokCache = null; saveSecure(); broadcast();
+    return sendJson(res, 200, { ok: true });
+  }
+  return sendJson(res, 404, { ok: false, error: 'Tidak dikenal' });
+}
+
 // ───────────────────────────── Sinkron dengan versi online (Firebase) ─────────────────────────────
 // Untuk venue tanpa internet: siapkan show di versi online, lalu "Ambil" ke server ini sebelum show.
 // Sebaliknya "Kirim" menyalin isi server ini ke ruang online.
@@ -552,7 +737,7 @@ const EXT_BY_MIME = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg'
 function parseRoomLink(link) {
   let u;
   try { u = new URL(String(link || '').trim()); } catch (e) { throw new Error('Tempel link controller dari versi online (https://…/controller#r=…&k=…)'); }
-  if (u.protocol !== 'https:') throw new Error('Link versi online harus diawali https://');
+  if (u.protocol !== 'https:' && !(EMU && /^(localhost|127\.0\.0\.1)$/.test(u.hostname))) throw new Error('Link versi online harus diawali https://');
   const h = new URLSearchParams(u.hash.replace(/^#/, ''));
   const room = String(h.get('r') || u.searchParams.get('r') || '').toLowerCase();
   const key = String(h.get('k') || u.searchParams.get('k') || '').toLowerCase();
@@ -562,6 +747,7 @@ function parseRoomLink(link) {
 function linkRoom(link) { try { return link ? parseRoomLink(link).room : ''; } catch (e) { return ''; } }
 
 async function onlineDb(origin) {
+  if (EMU) return 'http://127.0.0.1:9000';
   let j;
   try {
     const r = await fetch(origin + '/__/firebase/init.json', { signal: AbortSignal.timeout(15000) });
@@ -575,7 +761,12 @@ async function onlineDb(origin) {
 }
 
 async function rtdb(db, method, p, body, query) {
-  const r = await fetch(`${db}/${p}.json${query ? '?' + query : ''}`, {
+  const qs = new URLSearchParams(query || '');
+  const tok = await idToken();
+  if (!tok) throw new Error('Masuk dengan akun Google kru dulu (Pengaturan → Offline & online → Masuk dengan Google)');
+  qs.set('auth', tok);
+  if (EMU) qs.set('ns', 'matador-stage-timer-default-rtdb');
+  const r = await fetch(`${db}/${p}.json?${qs}`, {
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : {},
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -584,7 +775,7 @@ async function rtdb(db, method, p, body, query) {
   const text = await r.text();
   let j = null;
   try { j = JSON.parse(text); } catch (e) { /* abaikan */ }
-  if (!r.ok) throw new Error(r.status === 401 ? 'Ditolak database online (kunci ruang salah?)' : (j && j.error) || 'HTTP ' + r.status);
+  if (!r.ok) throw new Error(r.status === 401 ? 'Ditolak database online — akun belum diizinkan atau kunci ruang salah' : (j && j.error) || 'HTTP ' + r.status);
   return j;
 }
 
@@ -884,6 +1075,10 @@ const server = http.createServer((req, res) => {
   } catch (e) {
     res.writeHead(400); res.end('Bad request'); return;
   }
+  if (pathname === '/events' || pathname.startsWith('/media/')) {
+    const g = gate(req, Object.fromEntries(u.searchParams));
+    if (g) return sendJson(res, g.code, { ok: false, error: g.error, login: !!g.login, key: !!g.key });
+  }
   if (pathname === '/events') return handleSse(req, res, u);
   if (pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   // Browser mengecek alamat ini untuk memilih mode; jawaban tanpa projectId = mode lokal.
@@ -897,13 +1092,14 @@ const server = http.createServer((req, res) => {
 });
 
 server.on('error', e => {
+  if (process.send) { try { process.send({ error: e.code || 'ERR' }); } catch (err) { /* abaikan */ } }
   if (e.code === 'EADDRINUSE') {
     console.error(`\n  Port ${PORT} sudah dipakai aplikasi lain (mungkin Stage Timer sudah berjalan).`);
     console.error(`  Tutup aplikasi tersebut, atau jalankan dengan port lain:  PORT=3001 node server.js\n`);
   } else {
     console.error(e);
   }
-  process.exit(1);
+  setTimeout(() => process.exit(1), process.send ? 200 : 0);
 });
 
 server.listen(PORT, '0.0.0.0', () => {
@@ -913,15 +1109,19 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`   ${state.display.brand || 'STAGE TIMER'} · Stage Timer v${VERSION}`);
   console.log(`  ${line}`);
   console.log(`   Controller FOH   http://localhost:${PORT}/controller`);
-  console.log(`   Layar Panggung   http://${ip}:${PORT}/display`);
-  console.log(`   Remote HP        http://${ip}:${PORT}/hp`);
+  console.log(`   Layar Panggung   http://${ip}:${PORT}/display#k=${secure.key}`);
+  console.log(`   Remote HP        http://${ip}:${PORT}/hp#k=${secure.key}`);
   console.log(`   QLab (OSC/UDP)   ${ip}  port ${OSC_PORT}   contoh: /timer/start`);
   console.log(`   Zona waktu       ${SERVER_TZ || '(perangkat)'} ${Core.tzLabel(SERVER_TZ)}`);
   if (PIN) console.log(`   PIN aktif        perangkat lain perlu PIN untuk mengontrol`);
+  console.log(`   Perangkat lain   buka link dari tombol "Hubungkan HP" di controller (memuat kunci akses)`);
   console.log(`  ${line}`);
   console.log(`   Biarkan jendela ini terbuka selama show. Tekan Ctrl+C untuk berhenti.\n`);
   startOsc();
   cleanOrphans();
+  recheckLogin();
+  setInterval(recheckLogin, 6 * 3600 * 1000).unref();
+  if (process.send) process.send({ ready: true, port: PORT });
 });
 
 function shutdown() {
@@ -929,4 +1129,6 @@ function shutdown() {
   process.exit(0);
 }
 process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+process.on('disconnect', shutdown); // aplikasi desktop ditutup
 process.on('SIGTERM', shutdown);

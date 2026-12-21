@@ -23,7 +23,7 @@
   function loadInfo() {
     return ST.ready.then(mode => {
       if (mode === 'cloud') return { cloud: true, ips: [], port: '', oscPort: '', pin: false, converter: '' };
-      return fetch('/api/info', { cache: 'no-store' }).then(r => r.json());
+      return fetch('/api/info', { cache: 'no-store', headers: ST.pinHeader() }).then(r => r.json());
     }).then(j => {
       info = j;
       renderInfoBits();
@@ -70,6 +70,7 @@
     if (mode === 'cloud' && (!ST.room.id || !ST.room.key)) { location.replace('/'); return; }
     ifr.src = ST.link('/display', false, '?preview=1');
     $('openDisplay').href = ST.link('/display', false);
+    $('openDisplay').addEventListener('click', openStage);
     if (mode === 'cloud') $('fileIn').setAttribute('accept', '.pdf,.png,.jpg,.jpeg,.webp,.gif,.txt');
   });
 
@@ -84,6 +85,7 @@
     renderMessage();
     renderScreen();
     renderDocs();
+    renderVideo();
     renderBridgeStatus();
     if ($('dlgStyle').open) fillStyle();
     if ($('dlgSettings').open) renderSync();
@@ -676,9 +678,9 @@
     if (ST.mode === 'cloud') {
       $('ipPick').hidden = true;
       $('connectNote').innerHTML = 'Versi online — perangkat cukup tersambung ke <b>internet</b> (Wi-Fi venue atau data seluler). ' +
-        'Link <b>Remote HP</b> &amp; <b>Controller</b> memuat kunci kontrol, jadi bagikan hanya ke kru. Link <b>Layar</b> hanya bisa melihat. ' +
+        'Semua perangkat harus <b>login Google</b> dengan email kru. Link <b>Remote HP</b> &amp; <b>Controller</b> memuat kunci kontrol; link <b>Layar</b> hanya bisa melihat. ' +
         `Ruang: <b>${esc(ST.room.id)}</b>`;
-      [['Hp', ST.link('/hp', true)], ['Display', ST.link('/display', false)], ['Ctrl', ST.link('/controller', true)]].forEach(([k, url]) => {
+      [['Hp', ST.link('/hp', true)], ['Display', ST.link('/display', false)], ['Share', ST.link('/share', false)], ['Ctrl', ST.link('/controller', true)]].forEach(([k, url]) => {
         $('url' + k).textContent = url;
         try { $('qr' + k).innerHTML = QR.svg(url); } catch (e) { $('qr' + k).textContent = ''; }
       });
@@ -694,8 +696,9 @@
       sel.value = selectedIp || info.ips[0];
     }
     const base = ST.baseUrl(info, local ? (selectedIp || info.ips[0]) : '');
-    [['Hp', '/hp'], ['Display', '/display'], ['Ctrl', '/controller']].forEach(([k, p]) => {
-      const url = base + p;
+    const kh = ST.localKey ? '#k=' + ST.localKey : '';
+    [['Hp', '/hp'], ['Display', '/display'], ['Share', '/share'], ['Ctrl', '/controller']].forEach(([k, p]) => {
+      const url = base + p + kh;
       $('url' + k).textContent = url;
       try { $('qr' + k).innerHTML = QR.svg(url); } catch (e) { $('qr' + k).textContent = ''; }
     });
@@ -745,6 +748,7 @@
     renderBridgeStatus();
     renderQlab();
     renderSync();
+    renderAccount();
   }
   $('btnSettings').addEventListener('click', () => { fillSettings(); $('dlgSettings').showModal(); });
   $('setTabs').addEventListener('click', e => {
@@ -812,6 +816,10 @@
     ['/doc/prev', '/api/doc/prev', 'Halaman / slide sebelumnya'],
     ['/doc/page 5', '/api/doc/page?page=5', 'Lompat ke halaman 5'],
     ['/doc/hide', '/api/doc/hide', 'Kembali ke timer'],
+    ['Output & video'],
+    ['/video/layout timer', '/api/video/layout?value=timer', 'Tampilkan timer saja'],
+    ['/video/layout source', '/api/video/layout?value=source', 'Tampilkan sumber video (kamera / HDMI / share)'],
+    ['/video/layout mix', '/api/video/layout?value=mix', 'Video + timer di atasnya'],
   ];
   let qlabRendered = '';
   function cloudBody(httpPath) {
@@ -849,11 +857,11 @@
     const ip = info.ips[0] || location.hostname;
     const http = `http://${ip}:${info.port}`;
     const pinQ = info.pin ? 'pin=PIN' : '';
-    const key = ip + info.port + info.oscPort + info.pin;
+    const key = ip + info.port + info.oscPort + info.pin + ST.localKey;
     $('qIp').textContent = ip;
     $('qPort').textContent = info.oscPort;
-    $('qCurl').textContent = `do shell script "curl -s 'http://127.0.0.1:${info.port}/api/start${pinQ ? '?' + pinQ : ''}'"`;
-    $('qStatus').textContent = `${http}/api/status`;
+    $('qCurl').textContent = `do shell script "curl -s 'http://127.0.0.1:${info.port}/api/start${pinQ ? '?' + pinQ : ''}'"`;  // localhost: tanpa kunci
+    $('qStatus').textContent = `${http}/api/status${ST.localKey ? '?k=' + ST.localKey : ''}`;
     $('qlabIntro').innerHTML = `Server menerima <b>OSC lewat UDP</b> di <b>${esc(ip)}</b> port <b>${info.oscPort}</b>, dan <b>HTTP</b> di <b>${esc(http)}</b>.` +
       (info.pin ? ' <b>PIN aktif:</b> tambahkan <code>pin=PIN</code> pada setiap URL HTTP (OSC tidak perlu PIN).' : '');
     if (key === qlabRendered) return;
@@ -862,6 +870,7 @@
       if (r.length === 1) return `<tr class="grp"><td colspan="3">${esc(r[0])}</td></tr>`;
       let url = http + r[1];
       if (pinQ) url += (url.includes('?') ? '&' : '?') + pinQ;
+      if (ST.localKey) url += (url.includes('?') ? '&' : '?') + 'k=' + ST.localKey;
       return `<tr><td><code title="Klik untuk menyalin">${esc(r[0])}</code></td><td><code title="Klik untuk menyalin">${esc(url)}</code></td><td>${esc(r[2])}</td></tr>`;
     }).join('');
   }
@@ -1043,6 +1052,152 @@
     const slot = b.dataset.logoDel;
     if (confirm(`Hapus logo ${slot === 'event' ? 'acara' : 'tim'}?`)) act('logo_clear', { slot });
   }));
+
+  // ───────── Output & sumber video ─────────
+  let localCams = [];
+  const POS_NAMES = { tl: 'kiri atas', tc: 'tengah atas', tr: 'kanan atas', ml: 'kiri tengah', mc: 'tengah', mr: 'kanan tengah', bl: 'kiri bawah', bc: 'tengah bawah', br: 'kanan bawah' };
+  function srcKey(x) { return x ? [x.type, x.label, x.id].join('|') : ''; }
+  function renderVideo() {
+    const V = S.video || {};
+    $('segLayout').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === (V.layout || 'timer')));
+    const cur = srcKey(V.src);
+    const items = [];
+    const seen = {};
+    const cams = [].concat(S.devices || [], localCams);
+    cams.forEach(l => { if (l && !seen[l]) { seen[l] = 1; items.push({ type: 'device', label: l, name: l, meta: /capture|hdmi|cam link|elgato|uvc|usb video|av\.?io|magewell|blackmagic/i.test(l) ? 'Capture card HDMI' : 'Kamera' }); } });
+    if (V.src && V.src.type === 'device' && V.src.label && !seen[V.src.label]) items.push({ type: 'device', label: V.src.label, name: V.src.label, meta: 'Tidak terdeteksi saat ini', off: true });
+    items.push({ type: 'device', label: '', name: 'Kamera pertama (otomatis)', meta: 'Kamera / capture card apa pun di komputer layar' });
+    (S.shares || []).forEach(x => items.push({ type: 'share', id: x.id, name: x.name, meta: 'Share layar lewat jaringan', live: true }));
+    if (V.src && V.src.type === 'share' && !(S.shares || []).some(x => x.id === V.src.id)) items.push({ type: 'share', id: V.src.id, name: V.src.name || 'Laptop', meta: 'Share layar belum aktif', off: true });
+    const html = items.map(it => {
+      const k = srcKey({ type: it.type, label: it.label || '', id: it.id || '' });
+      const on = k === cur;
+      return `<button class="src${on ? ' on' : ''}" data-src='${esc(JSON.stringify({ type: it.type, label: it.label || '', id: it.id || '', name: it.name }))}'>
+        <span class="si">${icon(it.type === 'share' ? 'monitor' : 'video')}</span>
+        <span><span class="sn">${esc(it.name)}</span><br><span class="sm">${esc(it.meta)}</span></span>
+        <span>${on ? '<span class="badge run">DIPILIH</span>' : it.live ? '<span class="badge live">AKTIF</span>' : it.off ? '<span class="badge">OFF</span>' : ''}</span>
+      </button>`;
+    }).join('');
+    if ($('srcList').dataset.h !== html) { $('srcList').innerHTML = html; $('srcList').dataset.h = html; }
+    $('srcHint').textContent = V.src ? '' : 'Pilih sumber, lalu tekan "Sumber video" atau "Video + timer".';
+    const mix = V.layout === 'mix' || (V.src && V.layout !== 'source');
+    $('ovlCtl').classList.toggle('on', !!V.src && mix);
+    $('ovlPos').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.p === V.pos); b.title = 'Timer di ' + POS_NAMES[b.dataset.p]; });
+    if (document.activeElement !== $('ovlSize')) $('ovlSize').value = V.size;
+    if (document.activeElement !== $('ovlBg')) $('ovlBg').value = V.bg;
+    $('ovlSizeV').textContent = $('ovlSize').value + '%';
+    $('ovlBgV').textContent = $('ovlBg').value + '%';
+    $('ovlTitle').checked = V.title !== false;
+    $('segFit').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === V.fit));
+  }
+  $('segLayout').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) act('video_layout', { value: b.dataset.v }); });
+  $('srcList').addEventListener('click', e => {
+    const b = e.target.closest('[data-src]');
+    if (!b) return;
+    const p = JSON.parse(b.dataset.src);
+    if (S.video.layout === 'timer') p.layout = 'source';
+    act('video_source', p);
+  });
+  $('ovlPos').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) act('video_overlay', { pos: b.dataset.p }); });
+  let ovlTimer = null, ovlPend = {};
+  ['ovlSize', 'ovlBg'].forEach(id => $(id).addEventListener('input', () => {
+    $(id + 'V').textContent = $(id).value + '%';
+    ovlPend[id === 'ovlSize' ? 'size' : 'bg'] = +$(id).value;
+    clearTimeout(ovlTimer);
+    ovlTimer = setTimeout(() => { const p = ovlPend; ovlPend = {}; act('video_overlay', p); }, 100);
+  }));
+  $('ovlTitle').addEventListener('change', e => act('video_overlay', { title: e.target.checked }));
+  $('segFit').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) act('video_overlay', { fit: b.dataset.v }); });
+  function scanCams(ask) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+      if (ask) ST.toast('Daftar kamera hanya tersedia lewat https / aplikasi / komputer FOH', 'err');
+      return Promise.resolve();
+    }
+    const first = ask ? navigator.mediaDevices.getUserMedia({ video: true, audio: false }).then(st => st.getTracks().forEach(t => t.stop())) : Promise.resolve();
+    return first.then(() => navigator.mediaDevices.enumerateDevices()).then(all => {
+      localCams = all.filter(d => d.kind === 'videoinput' && d.label).map(d => d.label);
+      if (S) renderVideo();
+      if (ask) ST.toast(localCams.length ? localCams.length + ' kamera / capture card ditemukan' : 'Tidak ada kamera / capture card terdeteksi', localCams.length ? '' : 'err');
+    }).catch(e => { if (ask) ST.toast(e && e.name === 'NotAllowedError' ? 'Izin kamera ditolak' : 'Tidak bisa membaca kamera', 'err'); });
+  }
+  $('btnScanCams').addEventListener('click', () => scanCams(true));
+  ST.ready.then(() => scanCams(false));
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', () => scanCams(false));
+  $('btnShareHelp').addEventListener('click', () => { renderConnect(); $('dlgConnect').showModal(); });
+
+  // ───────── Buka layar panggung di monitor kedua, langsung layar penuh ─────────
+  function openStage(e) {
+    e.preventDefault();
+    if (window.stApp && window.stApp.openDisplay) { window.stApp.openDisplay(); return; }
+    const url = ST.link('/display', false);
+    const plain = () => { const w = window.open(url, 'st_stage'); if (!w) location.href = url; };
+    if (!('getScreenDetails' in window)) { plain(); return; }
+    window.getScreenDetails().then(sd => {
+      const cur = sd.currentScreen;
+      const other = sd.screens.filter(x => x !== cur);
+      const t = other.find(x => !x.isPrimary) || other[0];
+      if (!t) { ST.toast('Monitor kedua tidak terdeteksi — layar dibuka di jendela baru'); plain(); return; }
+      const feat = `popup,left=${t.availLeft},top=${t.availTop},width=${t.availWidth},height=${t.availHeight},fullscreen`;
+      const w = window.open(url, 'st_stage', feat);
+      if (!w) { ST.toast('Popup diblokir — izinkan popup untuk situs ini, lalu klik Buka layar lagi', 'err'); return; }
+      ST.toast('Layar panggung dibuka di ' + (t.label || 'monitor kedua'));
+    }, () => plain());
+  }
+
+  // ───────── Akun & akses ─────────
+  let stopAllowed = null;
+  function renderAccount() {
+    if (!S) return;
+    const me = $('accMe');
+    if (S.cloud) {
+      const u = ST.user || {};
+      me.innerHTML = `<span>Masuk sebagai <b>${esc(u.email || '—')}</b>${u.admin ? ' · <span class="badge live">ADMIN</span>' : ''}</span><button class="btn sm" id="accOut">Keluar</button>`;
+      $('accAdmin').hidden = !u.admin;
+      $('accNotAdmin').hidden = !!u.admin;
+      $('accLocal').hidden = true;
+      if (u.admin && !stopAllowed) {
+        stopAllowed = ST.watchAllowed(list => {
+          $('accList').innerHTML = list === null ? '<li class="empty">Tidak bisa membaca daftar</li>'
+            : list.length ? list.map(x => `<li><span>${esc(x.email)}</span><button class="btn sm ghost danger" data-del="${esc(x.email)}">Hapus</button></li>`).join('')
+            : '<li class="empty">Belum ada kru. Tambahkan email di atas.</li>';
+        });
+      }
+    } else {
+      const a = S.account || {};
+      me.innerHTML = a.email
+        ? `<span>Aplikasi masuk sebagai <b>${esc(a.email)}</b></span><button class="btn sm" id="accOut">Keluar</button>`
+        : '<span>Belum masuk dengan akun Google (diperlukan untuk sinkron dengan versi online)</span><button class="btn sm primary" id="accIn">Masuk dengan Google</button>';
+      $('accAdmin').hidden = true;
+      $('accNotAdmin').hidden = true;
+      $('accLocal').hidden = false;
+    }
+    $('syncAcct').innerHTML = S.cloud ? '' : me.innerHTML.replace(/id="acc(Out|In)"/, 'id="sync$1"');
+  }
+  document.addEventListener('click', e => {
+    const t = e.target.closest('#accOut, #syncOut, #accIn, #syncIn');
+    if (!t) return;
+    if (/Out$/.test(t.id)) { if (confirm('Keluar dari akun ini?')) ST.signOut(); return; }
+    fetch('/api/app/login-start', { method: 'POST' }).then(r => r.json()).then(j => {
+      if (j && j.url) { window.open(j.url, '_blank'); ST.toast('Lanjutkan login di browser yang terbuka'); }
+      else ST.toast((j && j.error) || 'Tidak bisa memulai login', 'err');
+    });
+  });
+  $('accAddBtn').addEventListener('click', () => {
+    const v = $('accEmail').value.trim();
+    ST.setAllowed(v, true).then(r => { if (r.ok) { $('accEmail').value = ''; ST.toast(v + ' ditambahkan'); } else ST.toast(r.error, 'err'); });
+  });
+  $('accEmail').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('accAddBtn').click(); } });
+  $('accList').addEventListener('click', e => {
+    const b = e.target.closest('[data-del]');
+    if (b && confirm(`Hapus akses ${b.dataset.del}?`)) ST.setAllowed(b.dataset.del, false);
+  });
+  $('accRekey').addEventListener('click', () => {
+    if (!confirm('Ganti kunci akses?\nSemua layar, HP & laptop share di jaringan harus dibuka ulang dengan link / QR baru.')) return;
+    fetch('/api/app/rekey', { method: 'POST' }).then(r => r.json()).then(j => {
+      if (j && j.ok) { ST.localKey = j.key; qlabRendered = ''; ST.toast('Kunci baru dibuat — bagikan ulang link dari Hubungkan HP'); }
+      else ST.toast((j && j.error) || 'Gagal', 'err');
+    });
+  });
 
   function renderInfoBits() {
     if (!info) return;

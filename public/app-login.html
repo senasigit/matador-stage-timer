@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login aplikasi · Stage Timer</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/css/ui.css">
+<style>body{min-height:100vh;display:grid;place-items:center;padding:24px;text-align:center}.box{max-width:460px}.box h1{font-size:22px;margin:0 0 10px}.box p{color:var(--muted)}</style>
+</head>
+<body>
+<div class="box"><h1 id="t">Menghubungkan aplikasi…</h1><p id="p">Tunggu sebentar.</p></div>
+<script src="/js/core.js"></script>
+<script src="/js/engine.js"></script>
+<script src="/js/app.js"></script>
+<script>
+(function () {
+  'use strict';
+  var h = new URLSearchParams(location.hash.replace(/^#/, ''));
+  var port = h.get('port'), n = h.get('n');
+  function msg(t, p) { document.getElementById('t').textContent = t; document.getElementById('p').textContent = p; }
+  if (!/^\d{2,5}$/.test(port || '') || !/^[a-z0-9]{10,40}$/.test(n || '')) { msg('Link login tidak lengkap', 'Mulai login dari aplikasi Stage Timer.'); return; }
+  ST.ready.then(function (mode) {
+    if (mode !== 'cloud') { msg('Buka dari versi online', 'Halaman ini hanya untuk login aplikasi.'); return; }
+    msg('Login berhasil', 'Mengembalikan ke aplikasi…');
+    return ST.getRefreshToken().then(function (rt) {
+      if (!rt) { msg('Login gagal', 'Coba ulangi dari aplikasi.'); return; }
+      location.replace('http://127.0.0.1:' + port + '/app-login-done#n=' + encodeURIComponent(n) + '&rt=' + encodeURIComponent(rt));
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,40 +1,77 @@
 {
   "rules": {
-    // Kunci kontrol tiap ruang: dibuat sekali, tidak pernah bisa dibaca.
+    // Admin: diisi lewat Firebase CLI / Console (tidak bisa diubah dari aplikasi).
+    // Kunci = email huruf kecil dengan titik diganti koma, mis. nama,kru@gmail,com
+    "admins": {
+      "$email": {
+        ".read": "auth != null && auth.token.email_verified == true && $email === auth.token.email.toLowerCase().replace('.', ',')",
+        ".write": false
+      }
+    },
+    // Daftar email kru yang boleh masuk. Dikelola admin dari Pengaturan → Akses kru.
+    "allow": {
+      ".read": "auth != null && auth.token.email_verified == true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true",
+      "$email": {
+        ".read": "auth != null && auth.token.email_verified == true && $email === auth.token.email.toLowerCase().replace('.', ',')",
+        ".write": "auth != null && auth.token.email_verified == true && root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true && $email.matches(/^[^@]+@[^@]+,[a-z]+$/)",
+        ".validate": "newData.hasChildren(['at'])"
+      }
+    },
+    // Kunci kontrol tiap ruang: dibuat sekali (oleh kru), tidak pernah bisa dibaca.
     "keys": {
       "$room": {
         ".read": false,
-        ".write": "!data.exists() && $room.matches(/^[a-z0-9]{8,32}$/) && newData.isString() && newData.val().matches(/^[a-z0-9]{16,64}$/)"
+        ".write": "auth != null && auth.token.email_verified == true && (root.child('allow').child(auth.token.email.toLowerCase().replace('.', ',')).exists() || root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true) && !data.exists() && $room.matches(/^[a-z0-9]{8,32}$/) && newData.isString() && newData.val().matches(/^[a-z0-9]{16,64}$/)"
       }
     },
     // Bukti kunci: setiap penulisan state/file harus menulis bukti ini di permintaan yang sama.
     "proof": {
       "$room": {
         ".read": false,
-        ".write": "newData.child('k').val() === newData.parent().parent().child('keys').child($room).val() && newData.child('t').val() === now",
+        ".write": "auth != null && auth.token.email_verified == true && (root.child('allow').child(auth.token.email.toLowerCase().replace('.', ',')).exists() || root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true) && newData.child('k').val() === newData.parent().parent().child('keys').child($room).val() && newData.child('t').val() === now",
         ".validate": "newData.hasChildren(['k', 't'])"
       }
     },
     "rooms": {
       "$room": {
-        // Siapa pun yang tahu ID ruang boleh melihat (link layar).
-        ".read": "root.child('keys').child($room).exists()",
+        // Hanya kru yang login (termasuk layar panggung).
+        ".read": "auth != null && auth.token.email_verified == true && (root.child('allow').child(auth.token.email.toLowerCase().replace('.', ',')).exists() || root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true) && root.child('keys').child($room).exists()",
         "s": {
-          ".write": "newData.parent().parent().parent().child('proof').child($room).child('t').val() === now"
+          ".write": "auth != null && newData.parent().parent().parent().child('proof').child($room).child('t').val() === now"
         },
         "f": {
-          ".write": "newData.parent().parent().parent().child('proof').child($room).child('t').val() === now"
+          ".write": "auth != null && newData.parent().parent().parent().child('proof').child($room).child('t').val() === now"
         },
-        // Daftar perangkat yang sedang tersambung.
+        // Perangkat yang sedang tersambung.
         "p": {
           "$pid": {
-            ".write": "root.child('keys').child($room).exists()",
+            ".write": "auth != null && auth.token.email_verified == true && (root.child('allow').child(auth.token.email.toLowerCase().replace('.', ',')).exists() || root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true) && root.child('keys').child($room).exists()",
             ".validate": "newData.isString() && newData.val().length <= 16"
+          }
+        },
+        // Share layar aktif, kamera di komputer layar, dan sinyal WebRTC antar-perangkat.
+        "shares": {
+          "$sid": {
+            ".write": "auth != null && auth.token.email_verified == true && (root.child('allow').child(auth.token.email.toLowerCase().replace('.', ',')).exists() || root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true) && root.child('keys').child($room).exists() && $sid.matches(/^[a-z0-9]{6,32}$/)",
+            ".validate": "newData.hasChildren(['name']) && newData.child('name').isString() && newData.child('name').val().length <= 60"
+          }
+        },
+        "dev": {
+          "$sid": {
+            ".write": "auth != null && auth.token.email_verified == true && (root.child('allow').child(auth.token.email.toLowerCase().replace('.', ',')).exists() || root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true) && root.child('keys').child($room).exists() && $sid.matches(/^[a-z0-9]{6,32}$/)"
+          }
+        },
+        "sig": {
+          "$to": {
+            "$id": {
+              ".write": "auth != null && auth.token.email_verified == true && (root.child('allow').child(auth.token.email.toLowerCase().replace('.', ',')).exists() || root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true) && root.child('keys').child($room).exists()",
+              ".validate": "!newData.exists() || (newData.child('type').isString() && newData.child('from').isString())"
+            }
           }
         }
       }
     },
-    // Antrean perintah dari QLab / Companion (REST). Path memuat kunci kontrol.
+    // Antrean perintah dari QLab / Companion (REST, tanpa login). Path memuat kunci kontrol.
     "cmd": {
       "$room": {
         "$key": {

@@ -1,9 +1,15 @@
 # Stage Timer — MATADOR TV
 
-Timer panggung berbasis web untuk **time keeper & show director** di FOH. Ada dua cara pakai:
+Timer panggung berbasis web untuk **time keeper & show director** di FOH. Ada tiga cara pakai:
 
+- **Aplikasi Mac / Windows** (disarankan untuk show): layar panggung otomatis layar penuh di monitor kedua,
+  jalan tanpa internet, ikut ter-update sendiri. Lihat [bagian 10](#10-aplikasi-mac--windows).
 - **Versi online**: <https://matador-stage-timer.web.app>. Tanpa instalasi, perangkat cukup terhubung ke internet. Lihat [bagian 9](#9-versi-online-firebase).
 - **Server lokal** (di bawah): jalan **tanpa internet** (cukup Wi‑Fi/LAN venue), dengan QLab lewat OSC dan konversi Office.
+
+**Wajib login Google.** Versi online dan aplikasi hanya bisa dipakai oleh email yang terdaftar sebagai kru
+(lihat [Akun & akses kru](#akun--akses-kru)). Perangkat lain di jaringan lokal hanya tersambung lewat link / QR
+dari tombol **Hubungkan HP** (link memuat kunci akses).
 
 | Halaman | Alamat | Untuk |
 |---|---|---|
@@ -11,6 +17,7 @@ Timer panggung berbasis web untuk **time keeper & show director** di FOH. Ada du
 | **Controller FOH** | `http://IP:3000/controller` | Operator: rundown, mulai/jeda, ubah waktu, pesan, dokumen |
 | **Layar Panggung** | `http://IP:3000/display` | TV / monitor panggung (confidence monitor) |
 | **Remote HP** | `http://IP:3000/hp` | Kirim pesan & kontrol dari HP |
+| Share layar | `http://IP:3000/share` | Laptop presentasi mengirim layarnya ke panggung |
 
 Alamat IP lengkap muncul di jendela server dan di tombol **Hubungkan HP** pada controller (lengkap dengan QR).
 
@@ -72,6 +79,22 @@ Di controller: **Layar panggung → Gaya tampilan**. Semua perubahan langsung te
 - **Jam realtime**: tampil/sembunyi, dengan/tanpa detik, label zona (WIB), 24/12 jam, ukuran, warna,
   zona waktu, dan **koreksi jam** (± detik/menit) bila jam venue berbeda dari jam internet.
 - *Kembalikan gaya bawaan* mengembalikan warna/ukuran/bingkai/jam; nama, logo & zona tetap.
+
+### Video: kamera, capture card HDMI & share layar laptop
+
+Kartu **Output & sumber video** di controller (juga tombol *Timer / Video / Video + timer* di HP):
+
+- **Timer**: tampilan timer biasa. **Sumber video**: layar panggung menampilkan video penuh.
+  **Video + timer**: video penuh dengan timer kecil di atasnya. Letak (9 posisi), ukuran, kotak latar,
+  judul segmen dan *Utuh / Penuh layar* bisa diatur.
+- **Kamera / capture card HDMI** (mis. laptop presentasi → kabel HDMI → capture card USB): colok ke komputer
+  yang menjalankan **layar panggung**, klik *Cari kamera / capture card*, lalu pilih. Butuh aplikasi desktop,
+  versi online (https), atau layar yang dibuka di komputer FOH sendiri.
+- **Share layar lewat jaringan** (tanpa kabel): di laptop presentasi buka link **Share layar laptop**
+  (tombol Hubungkan HP), klik *Bagikan layar*, pilih layar PowerPoint. Laptop itu muncul di daftar sumber.
+  Di jaringan lokal, browser hanya mengizinkan share dari https / aplikasi: pakai versi online, atau pasang
+  aplikasi di laptop presentasi → menu **Bagikan layar → Bagikan layar laptop ini**, lalu tempel link tadi.
+- QLab / API: `/video/layout timer|source|mix`.
 
 ## 4. Dokumen, presentasi & lirik (PDF, PowerPoint, Word, Excel, gambar, .txt)
 
@@ -152,6 +175,9 @@ PIN=1234 node server.js          # perangkat lain harus memasukkan PIN untuk men
 PORT=8080 OSC_PORT=9000 node server.js
 ```
 
+- Perangkat lain di jaringan wajib memakai link berisi kunci (`#k=…`) dari tombol **Hubungkan HP**.
+  Pengaturan → **Akun & akses** → *Ganti kunci akses perangkat* bila link pernah tersebar.
+  Komputer server sendiri (localhost) dan QLab (OSC) tidak perlu kunci.
 - Layar panggung hanya menampilkan (tidak butuh PIN). OSC dari QLab tidak memakai PIN.
 - Di Pengaturan → Umum, kontrol dari HP bisa dimatikan (HP tinggal bisa kirim pesan).
 - Rundown, pesan cepat, pengaturan, dan dokumen tersimpan di folder `data/`
@@ -193,6 +219,15 @@ bisa mengirim HTTP POST yang sama.
 - Dokumen: PDF & gambar maks 25 MB per file. Word / Excel / PowerPoint perlu disimpan sebagai PDF dulu.
 - Integrasi stagetimer.io & PIN hanya ada di server lokal.
 
+### Akun & akses kru
+
+- Semua halaman versi online (controller, layar, HP, share) meminta **login Google**. Hanya email kru yang
+  terdaftar yang bisa masuk; orang lain melihat "Akun belum diizinkan" walaupun punya link.
+- **Admin** menambah / menghapus email kru di **Pengaturan → Akun & akses**.
+  Admin ditetapkan oleh pengembang lewat Firebase CLI (`admins/<email dengan . diganti ,>` = `true`).
+- Akses yang sudah dicek diingat 30 hari di perangkat, jadi layar tetap bisa dibuka saat internet putus.
+- Aplikasi desktop login sekali lewat browser (tombol *Masuk dengan Google*), lalu bisa dipakai offline 30 hari.
+
 ### Offline & sinyal venue
 
 - **Sinyal putus di tengah show**: layar terus menghitung dan menampilkan tanda OFFLINE. Perintah dari
@@ -210,12 +245,48 @@ bisa mengirim HTTP POST yang sama.
 Project Firebase: `matador-stage-timer` (terpisah dari project lain; dikunci di `.firebaserc`).
 
 ```bash
-firebase deploy --project matador-stage-timer          # hosting + aturan database
+firebase deploy --project matador-stage-timer          # hosting + aturan database + paket update aplikasi
+```
+
+Sebelum deploy, `tools/build-update.js` otomatis membuat paket update aplikasi desktop (`public/app/`),
+ditandatangani dengan kunci privat `~/.matador-stage-timer/update-key.pem` (simpan cadangannya, jangan
+dimasukkan ke git). Tanpa kunci itu deploy web tetap jalan, hanya aplikasi desktop tidak ikut ter-update.
+
+Uji lokal dengan emulator (butuh Java 11+):
+
+```bash
+firebase emulators:start --only auth,database,hosting --project matador-stage-timer
+# buka http://localhost:5055 — login memakai akun uji emulator
 ```
 
 Aturan keamanan ada di `database.rules.json`. Kunci ruang tidak pernah bisa dibaca; setiap penulisan
 harus menyertakan bukti kunci di permintaan yang sama, sehingga link layar tidak bisa mengubah apa pun.
 Logika timer dipakai bersama oleh server lokal dan versi online (`public/js/engine.js`).
+
+## 10. Aplikasi Mac & Windows
+
+Installer ada di <https://github.com/senasigit/matador-stage-timer/releases/latest>
+(`.dmg` untuk Mac Apple Silicon / Intel, `.exe` untuk Windows).
+
+- **Mac, pertama kali dibuka**: klik kanan → *Open* → *Open*. Di macOS terbaru: Pengaturan Sistem →
+  Privasi & Keamanan → *Buka Saja*. Bila muncul "rusak / damaged": jalankan
+  `xattr -cr "/Applications/Stage Timer.app"` di Terminal. (Aplikasi belum ditandatangani Apple.)
+- **Windows**: bila SmartScreen muncul → *More info* → *Run anyway*.
+- **Layar panggung otomatis**: saat aplikasi dibuka atau HDMI / monitor dicolok, layar panggung langsung
+  **layar penuh di monitor kedua** (bukan monitor controller). Menu **Layar panggung** untuk memilih
+  monitor (diingat), membuka / menutup (⌘⇧D / Ctrl+Shift+D), atau mematikan buka otomatis. Komputer tidak
+  tidur selama layar panggung terbuka. Tombol *Buka layar* di controller juga memakai monitor kedua.
+- Login Google sekali (browser terbuka, lalu kembali ke aplikasi otomatis).
+- Aplikasi menjalankan server lokal (port 3000, QLab OSC 7777), jadi HP / layar lain / QLab di jaringan venue
+  bisa tersambung seperti server lokal dan tetap jalan tanpa internet.
+- **Update**: setiap `firebase deploy`, aplikasi mengunduh tampilan & fitur terbaru di latar belakang
+  (dicek tanda tangan & isinya), lalu memakainya saat aplikasi dibuka lagi atau lewat menu **Bantuan →
+  Mulai ulang untuk update**. Tidak pernah memasang sendiri di tengah show. Jika ada perubahan di aplikasinya
+  sendiri (folder `desktop/`), menu Bantuan menawarkan unduhan installer baru.
+- Membuat installer: tab **Actions → Aplikasi desktop → Run workflow** di GitHub, atau push tag
+  `desktop-v1.0.1` untuk rilis. Lokal: `cd desktop && npm install && npm run dist:mac`.
+- Di browser biasa (tanpa aplikasi), tombol *Buka layar* di Chrome / Edge juga membuka layar panggung
+  langsung layar penuh di monitor kedua (izinkan *Pengelolaan jendela* saat diminta).
 
 ---
 

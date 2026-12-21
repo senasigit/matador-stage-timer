@@ -109,6 +109,28 @@
   .phase-red .pip b, .phase-over .pip b { color: #ff3b30; }
   .has-msg.pip-on .pip { bottom: calc(24% + 2.6vh); }
 
+  /* Sumber video (kamera / capture card HDMI / share layar) */
+  #vidbox { display: none; position: absolute; top: var(--fw); right: var(--fw); bottom: var(--fw); left: var(--fw); background: #000; overflow: hidden; }
+  .vid-on .top, .vid-on .main { display: none; }
+  .vid-on #vidbox { display: block; }
+  #vid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  .vid-cover #vid { object-fit: cover; }
+  #vidmsg { position: absolute; left: 0; right: 0; top: 46%; text-align: center; font-size: 3vh; font-weight: bold; color: #9aa1ab; padding: 0 6vw; }
+  #vidmsg:empty { display: none; }
+  #ovl { display: none; position: absolute; z-index: 2; box-sizing: border-box; padding: .1em .32em .14em; border-radius: .14em; font-size: calc(var(--os, 24) * 1vh); line-height: 1; text-align: center; color: var(--digit); background: rgba(0, 0, 0, var(--ob, .7)); }
+  .vid-mix #ovl { display: block; }
+  #ovl .ot { display: block; font-size: .2em; font-weight: bold; color: #fff; opacity: .9; margin: .25em 0 .2em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80vw; }
+  #ovl .ot:empty, .ovl-notitle #ovl .ot { display: none; }
+  #ovl b { display: block; font-weight: var(--dw); white-space: nowrap; letter-spacing: -.01em; }
+  .phase-yellow #ovl b { color: var(--yellow); }
+  .phase-red #ovl b, .phase-over #ovl b { color: var(--red); }
+  .op-tl #ovl { top: 3vh; left: 2.4vw; } .op-tc #ovl { top: 3vh; left: 50%; transform: translateX(-50%); } .op-tr #ovl { top: 3vh; right: 2.4vw; }
+  .op-ml #ovl { top: 50%; left: 2.4vw; transform: translateY(-50%); } .op-mc #ovl { top: 50%; left: 50%; transform: translate(-50%, -50%); } .op-mr #ovl { top: 50%; right: 2.4vw; transform: translateY(-50%); }
+  .op-bl #ovl { bottom: 3vh; left: 2.4vw; } .op-bc #ovl { bottom: 3vh; left: 50%; transform: translateX(-50%); } .op-br #ovl { bottom: 3vh; right: 2.4vw; }
+  .vid-on .message { position: absolute; left: 0; right: 0; bottom: 0; height: 24%; z-index: 3; background: rgba(0, 0, 0, .88); border-top-color: var(--red); }
+  .vid-on .message.c-white .msgtext { color: #fff; }
+  .vid-mix.has-msg.op-bl #ovl, .vid-mix.has-msg.op-bc #ovl, .vid-mix.has-msg.op-br #ovl { bottom: calc(24% + 3vh); }
+
   /* Bingkai */
   #frame { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 2; pointer-events: none; box-sizing: border-box; border: var(--fw) solid var(--fc, #fff); transition: border-color .3s; }
   .has-frame #frame { display: block; }
@@ -143,6 +165,7 @@
     <div class="sub"><span id="speaker"></span><span id="next"></span></div>
     <div class="progress"><i id="bar"></i></div>
   </main>
+  <div id="vidbox"><video id="vid" muted playsinline autoplay></video><div id="vidmsg"></div><div id="ovl"><span class="ot" id="ovlTitle"></span><b id="ovlTime"></b></div></div>
   <div class="docbox" id="docbox"><img id="docimg" alt="">
     <div id="lyric"><div class="lyrtitle" id="lyrTitle"></div><div class="lyrbox" id="lyrBox"><div class="lyrtext" id="lyrText"></div></div></div>
     <div class="docerr" id="docerr"></div></div>
@@ -174,7 +197,8 @@
       elOff = $('offline'), elBrand = $('brand'), elOnAir = $('onair'), elDoc = $('docbox'), elDocImg = $('docimg'),
       elDocErr = $('docerr'), elPipTitle = $('pipTitle'), elPipTime = $('pipTime'), elTeam = $('team'),
       elLyrTitle = $('lyrTitle'), elLyrBox = $('lyrBox'), elLyrText = $('lyrText'),
-      logoEls = { event: $('logoEvent'), team: $('logoTeam') };
+      logoEls = { event: $('logoEvent'), team: $('logoTeam') },
+      elVid = $('vid'), elVidMsg = $('vidmsg'), elOvlTime = $('ovlTime'), elOvlTitle = $('ovlTitle'), elOvl = $('ovl');
   var E = window.STEngine;
 
   var S = null;
@@ -427,6 +451,160 @@
     });
   }
 
+  // ---------- Sumber video ----------
+  var vidKey = '', vidTok = 0, vidStream = null, vidPc = null, vidRetry = null, opClass = '', camsReported = '';
+  function setVidMsg(t) { if (elVidMsg.textContent !== t) elVidMsg.textContent = t || ''; }
+  function stopVideo() {
+    vidTok++;
+    clearTimeout(vidRetry);
+    if (vidStream) { vidStream.getTracks().forEach(function (t) { t.stop(); }); vidStream = null; }
+    if (vidPc) {
+      var to = vidPc._to;
+      try { vidPc.close(); } catch (e) { /* abaikan */ }
+      if (to) ST.sig.send(to, { type: 'bye' }).catch(function () {});
+      vidPc = null;
+    }
+    elVid.srcObject = null;
+  }
+  function updateVideo() {
+    var V = S.video || {};
+    var on = V.layout !== 'timer' && !!V.src;
+    cls('vid-on', on);
+    cls('vid-mix', on && V.layout === 'mix');
+    cls('vid-cover', V.fit === 'cover');
+    cls('ovl-notitle', V.title === false);
+    var oc = 'op-' + (V.pos || 'br');
+    if (oc !== opClass) { if (opClass) stage.classList.remove(opClass); stage.classList.add(oc); opClass = oc; }
+    var os = String(V.size || 24), ob = String((V.bg == null ? 70 : V.bg) / 100);
+    if (cache.os !== os) { cache.os = os; stage.style.setProperty('--os', os); }
+    if (cache.ob !== ob) { cache.ob = ob; stage.style.setProperty('--ob', ob); }
+    var key = on ? [V.src.type, V.src.label, V.src.id].join('|') : '';
+    if (key === vidKey) return;
+    vidKey = key;
+    stopVideo();
+    setVidMsg('');
+    if (!on) return;
+    var tok = vidTok;
+    if (V.src.type === 'device') startDevice(V.src, tok);
+    else startShare(V.src, tok);
+  }
+
+  function reportCams(list) {
+    var labels = list.map(function (d) { return d.label; }).filter(Boolean);
+    var k = labels.join('|');
+    if (k === camsReported || preview) return;
+    camsReported = k;
+    ST.reportDevices(labels);
+  }
+  function listCams() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return Promise.resolve([]);
+    return navigator.mediaDevices.enumerateDevices().then(function (all) {
+      var cams = all.filter(function (d) { return d.kind === 'videoinput'; });
+      reportCams(cams);
+      return cams;
+    });
+  }
+  function camGranted() {
+    if (!navigator.permissions || !navigator.permissions.query) return Promise.resolve(false);
+    return navigator.permissions.query({ name: 'camera' }).then(function (p) { return p.state === 'granted'; }, function () { return false; });
+  }
+  function startDevice(src, tok) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setVidMsg('Kamera / capture card tidak bisa dibuka di alamat ini. Pakai aplikasi Stage Timer, versi online (https), atau buka layar di komputer FOH.');
+      return;
+    }
+    var go = function () {
+      return listCams().then(function (cams) {
+        if (tok !== vidTok) return;
+        var pick = null;
+        if (src.label) pick = cams.filter(function (c) { return c.label === src.label; })[0];
+        else pick = cams[0];
+        if (!pick && src.label && cams.length && cams[0].label) { setVidMsg('"' + src.label + '" tidak terpasang di komputer layar ini'); retryVideo(tok, 4000); return; }
+        var c = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } };
+        if (pick && pick.deviceId) c.deviceId = { exact: pick.deviceId };
+        setVidMsg('Membuka ' + (src.label || 'kamera') + '…');
+        return navigator.mediaDevices.getUserMedia({ video: c, audio: false }).then(function (st) {
+          if (tok !== vidTok) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+          vidStream = st;
+          elVid.srcObject = st;
+          elVid.play().catch(function () {});
+          setVidMsg('');
+          listCams();
+          st.getVideoTracks().forEach(function (t) { t.onended = function () { if (tok === vidTok) { setVidMsg('Sinyal kamera / HDMI terputus — mencoba lagi…'); retryVideo(tok, 2000); } }; });
+          // Label baru tersedia setelah izin: cocokkan ulang bila tadi belum bisa memilih
+          if (src.label && (!pick || !pick.label)) { vidKey = ''; }
+        });
+      });
+    };
+    (preview ? camGranted() : Promise.resolve(true)).then(function (ok) {
+      if (tok !== vidTok) return;
+      if (!ok) { setVidMsg('Video kamera tampil di layar panggung'); return; }
+      go().catch(function (e) {
+        if (tok !== vidTok) return;
+        var n = e && e.name;
+        setVidMsg(n === 'NotAllowedError' ? 'Izin kamera ditolak — izinkan kamera untuk halaman ini (ikon di address bar)'
+          : n === 'NotReadableError' ? 'Kamera / capture card sedang dipakai aplikasi lain — mencoba lagi…'
+          : n === 'NotFoundError' || n === 'OverconstrainedError' ? 'Kamera / capture card tidak ditemukan — mencoba lagi…'
+          : 'Tidak bisa membuka kamera: ' + ((e && e.message) || n));
+        if (n !== 'NotAllowedError') retryVideo(tok, 3000);
+      });
+    });
+  }
+  function retryVideo(tok, ms) {
+    clearTimeout(vidRetry);
+    vidRetry = setTimeout(function () { if (tok === vidTok) { vidKey = ''; updateVideo(); } }, ms);
+  }
+  function waitIce(pc, ms) {
+    return new Promise(function (resolve) {
+      if (pc.iceGatheringState === 'complete') { resolve(); return; }
+      var t = setTimeout(resolve, ms);
+      pc.addEventListener('icegatheringstatechange', function () { if (pc.iceGatheringState === 'complete') { clearTimeout(t); resolve(); } });
+    });
+  }
+  function startShare(src, tok) {
+    var live = (S.shares || []).some(function (x) { return x.id === src.id; });
+    if (!live) { setVidMsg('Menunggu share layar dari "' + (src.name || 'laptop') + '"…'); retryVideo(tok, 2500); return; }
+    if (!window.RTCPeerConnection) { setVidMsg('Browser ini tidak mendukung share layar'); return; }
+    setVidMsg('Menyambung ke ' + (src.name || 'laptop') + '…');
+    var pc = new RTCPeerConnection({ iceServers: ST.iceServers() });
+    pc._to = src.id;
+    vidPc = pc;
+    pc.addTransceiver('video', { direction: 'recvonly' });
+    pc.ontrack = function (e) {
+      if (tok !== vidTok) return;
+      elVid.srcObject = (e.streams && e.streams[0]) || new MediaStream([e.track]);
+      elVid.play().catch(function () {});
+    };
+    var watchdog = setTimeout(function () { if (tok === vidTok && pc.connectionState !== 'connected') { setVidMsg('Laptop share belum menjawab — mencoba lagi…'); retryVideo(tok, 500); } }, 10000);
+    pc.onconnectionstatechange = function () {
+      if (tok !== vidTok) return;
+      var st = pc.connectionState;
+      if (st === 'connected') { clearTimeout(watchdog); setVidMsg(''); }
+      if (st === 'failed' || st === 'closed' || st === 'disconnected') { setVidMsg('Share layar terputus — menyambung ulang…'); retryVideo(tok, st === 'disconnected' ? 3000 : 1000); }
+    };
+    pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () { return waitIce(pc, 2500); }).then(function () {
+      if (tok !== vidTok) return;
+      return ST.sig.send(src.id, { type: 'offer', sdp: pc.localDescription.sdp });
+    }).catch(function (e) { if (tok === vidTok) { setVidMsg('Gagal menyambung: ' + ((e && e.message) || e)); retryVideo(tok, 3000); } });
+  }
+  ST.sig.on(function (m) {
+    if (!vidPc || m.from !== vidPc._to) return;
+    if (m.type === 'answer' && vidPc.signalingState === 'have-local-offer') {
+      vidPc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(function () {});
+    } else if (m.type === 'unavailable' || m.type === 'stopped') {
+      setVidMsg('Laptop belum membagikan layar — menunggu…');
+      retryVideo(vidTok, 2500);
+    }
+  });
+  // Laporkan kamera yang sudah diizinkan (supaya controller bisa memilihnya)
+  if (!preview) ST.ready.then(function () { camGranted().then(function (g) { if (g) listCams(); }); });
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', function () {
+      listCams();
+      if (S && S.video && S.video.src && S.video.src.type === 'device' && !vidStream) { vidKey = ''; }
+    });
+  }
+
   // ---------- Loop tampilan ----------
   function tick() {
     if (!S) return;
@@ -471,6 +649,11 @@
     if (fa && now >= fa && now < fa + fc * 500) on = Math.floor((now - fa) / 250) % 2 === 0;
     if (cache.flash !== on) { cache.flash = on; elFlash.style.opacity = on ? '1' : '0'; }
 
+    updateVideo();
+    if (classes['vid-mix']) {
+      setText(elOvlTime, 'ovl', text);
+      setText(elOvlTitle, 'ovlT', d.view === 'clock' ? '' : (v.timer ? v.timer.title : ''));
+    }
     updateDoc();
     if (classes['doc-on']) {
       setText(elPipTime, 'pip', d.view === 'clock' ? clk : v.text);
@@ -510,6 +693,10 @@
       wake();
     });
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') wake(); });
+    // Aplikasi desktop / popup layar penuh: sudah penuh, petunjuk tidak perlu
+    function fsHint() { if (window.stApp || document.fullscreenElement || document.webkitFullscreenElement) hint.className = 'hide'; }
+    document.addEventListener('fullscreenchange', fsHint);
+    fsHint();
     wake();
   }
 })();
