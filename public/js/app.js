@@ -84,8 +84,7 @@
         ST.databaseURL = cfg.databaseURL;
         ST.apiKey = cfg.apiKey;
         ST.emu = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-        // Login lewat domain situs ini sendiri (Firebase Hosting menyediakan /__/auth/handler).
-        if (!ST.emu) cfg.authDomain = location.host;
+        // authDomain bawaan (…firebaseapp.com): hanya domain itu yang terdaftar di klien OAuth Google
         var app = window.firebase.apps.length ? window.firebase.app() : window.firebase.initializeApp(cfg);
         db = app.database();
         auth = app.auth();
