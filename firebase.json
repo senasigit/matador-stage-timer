@@ -21,6 +21,10 @@
       {
         "source": "/remote",
         "destination": "/hp.html"
+      },
+      {
+        "source": "/kru",
+        "destination": "/backstage.html"
       }
     ],
     "headers": [
