@@ -604,6 +604,7 @@
     let badge = 'SIAP', bcls = '';
     if (!t) badge = 'KOSONG';
     else if (v.live) { badge = 'LIVE · SAMPAI PUKUL ' + (t.target || ''); bcls = 'live'; }
+    else if (v.done) badge = 'SELESAI · SAMPAI PUKUL ' + (t.target || '');
     else if (v.phase === 'over' && (v.running || v.elapsed > 0)) { badge = 'LEWAT WAKTU'; bcls = 'over'; }
     else if (v.running) { badge = 'BERJALAN'; bcls = 'run'; }
     else if (v.elapsed > 0) { badge = 'JEDA'; bcls = 'pause'; }

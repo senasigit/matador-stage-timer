@@ -176,7 +176,7 @@
     var v = {
       index: idx, count: list.length, timer: t,
       next: idx >= 0 ? (list[idx + 1] || null) : null,
-      running: !!run.running, live: false, ready: true,
+      running: !!run.running, live: false, ready: true, done: false,
       phase: 'normal', text: '--:--', progress: null,
       remaining: 0, elapsed: 0, total: 0, overSec: 0, endsAt: null
     };
@@ -195,6 +195,8 @@
       total = 0;
       remaining = tgt == null ? 0 : tgt + adjust - (now + off);
       v.endsAt = tgt == null ? null : tgt + adjust - off;
+      // Ditandai selesai (Ulang) setelah jam target lewat: tidak dihitung lewat waktu lagi sampai jam target berikutnya
+      if (run.done && v.endsAt != null && v.endsAt <= run.done + 1000) { v.done = true; v.live = false; v.running = false; remaining = 0; }
     } else {
       total = Math.max(0, (t.duration || 0) * 1000 + adjust);
       remaining = total - elapsed;

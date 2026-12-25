@@ -308,7 +308,7 @@
       rev: 0,
       rundown: rundown,
       currentId: rundown[0].id,
-      timer: { running: false, startedAt: 0, elapsed: 0, adjust: 0 },
+      timer: { running: false, startedAt: 0, elapsed: 0, adjust: 0, done: 0 },
       message: { text: '', color: 'white', visible: false, blink: false, from: '', at: 0 },
       presets: DEFAULT_PRESETS.slice(),
       display: assign({}, DEFAULT_DISPLAY),
@@ -346,7 +346,7 @@
     if (raw.timer) {
       s.timer = {
         running: !!raw.timer.running, startedAt: num(raw.timer.startedAt),
-        elapsed: Math.max(0, num(raw.timer.elapsed)), adjust: num(raw.timer.adjust)
+        elapsed: Math.max(0, num(raw.timer.elapsed)), adjust: num(raw.timer.adjust), done: Math.max(0, num(raw.timer.done))
       };
       if (s.timer.running && !s.timer.startedAt) s.timer.running = false;
     }
@@ -425,14 +425,15 @@
 
   function runStart(S, now) {
     var t = cur(S);
-    if (!t || t.mode === 'tod') return;
+    if (!t) return;
+    if (t.mode === 'tod') { S.timer.done = 0; return; } // "Sampai jam…" yang ditandai selesai → live lagi
     if (!S.timer.running) { S.timer.running = true; S.timer.startedAt = now; }
   }
   function runPause(S, now) {
     var r = S.timer;
     if (r.running) { r.elapsed += Math.max(0, now - r.startedAt); r.running = false; r.startedAt = 0; }
   }
-  function runReset(S) { assign(S.timer, { running: false, startedAt: 0, elapsed: 0, adjust: 0 }); }
+  function runReset(S) { assign(S.timer, { running: false, startedAt: 0, elapsed: 0, adjust: 0, done: 0 }); }
 
   function selectTimer(S, p, force) {
     var t = null;
@@ -495,7 +496,13 @@
     go: function (S, p, from, c) { if (hasTarget(p)) selectTimer(S, p, true); runStart(S, c.now); },
     pause: function (S, p, from, c) { runPause(S, c.now); },
     toggle: function (S, p, from, c) { if (S.timer.running) runPause(S, c.now); else runStart(S, c.now); },
-    reset: function (S, p, from, c) { runReset(S); if (truthy(p.autostart)) runStart(S, c.now); },
+    reset: function (S, p, from, c) {
+      runReset(S);
+      // "Sampai jam…" mengikuti jam dinding: Ulang setelah jam target lewat = tandai selesai (lewat waktu berhenti)
+      var t = cur(S);
+      if (t && t.mode === 'tod') S.timer.done = c.now;
+      if (truthy(p.autostart)) runStart(S, c.now);
+    },
     next: function (S, p, from, c) { step(S, 1, p, c.now); },
     prev: function (S, p, from, c) { step(S, -1, p, c.now); },
     load: function (S, p, from, c) { selectTimer(S, p, truthy(p.reset)); if (truthy(p.autostart)) runStart(S, c.now); },
@@ -716,7 +723,7 @@
       S.currentId = S.rundown.some(function (t) { return t.id === cid; }) ? cid : (S.rundown[0] ? S.rundown[0].id : null);
       var T = p.timer;
       if (T && typeof T === 'object' && S.currentId === cid) {
-        S.timer = { running: !!T.running, startedAt: num(T.startedAt), elapsed: Math.max(0, num(T.elapsed)), adjust: num(T.adjust) };
+        S.timer = { running: !!T.running, startedAt: num(T.startedAt), elapsed: Math.max(0, num(T.elapsed)), adjust: num(T.adjust), done: Math.max(0, num(T.done)) };
         if (S.timer.running && !S.timer.startedAt) S.timer.running = false;
       } else if (S.currentId !== prev) runReset(S);
       if (p.plan && typeof p.plan === 'object') {
@@ -739,7 +746,7 @@
       if (indexOfId(S, cid) < 0) throw new Error('Timer itu sudah tidak ada di rundown');
       var T = p.timer && typeof p.timer === 'object' ? p.timer : {};
       S.currentId = cid;
-      S.timer = { running: !!T.running, startedAt: num(T.startedAt), elapsed: Math.max(0, num(T.elapsed)), adjust: num(T.adjust) };
+      S.timer = { running: !!T.running, startedAt: num(T.startedAt), elapsed: Math.max(0, num(T.elapsed)), adjust: num(T.adjust), done: Math.max(0, num(T.done)) };
       if (S.timer.running && !S.timer.startedAt) S.timer.running = false;
     },
     // Impor rundown dari Excel / CSV / Google Sheets (baris sudah dipetakan di controller).

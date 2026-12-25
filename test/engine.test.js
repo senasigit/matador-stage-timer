@@ -142,3 +142,25 @@ test('script MC: per segmen, tetap bisa saat show terkunci, ikut library & tidak
   assert.equal(S.plan.venue, 'Yogyakarta');
   assert.equal(E.normalize(JSON.parse(JSON.stringify(S))).plan.date, 'Senin, 9 November 2026');
 });
+
+test('"Sampai jam…" yang sudah lewat: Ulang = selesai (lewat waktu berhenti), Mulai = live lagi', () => {
+  const C = require('../public/js/core.js');
+  const S = E.defaultState();
+  let t = Date.UTC(2026, 11, 25, 16, 0, 0); // 23:00 WIB
+  const x = (a, p) => E.exec(S, a, p || {}, 'FOH', { now: t });
+  const V = () => C.computeView(S, t, 'Asia/Jakarta');
+  const id = S.rundown[0].id;
+  x('timer_update', { id, mode: 'tod', target: '22:00' }); x('load', { id, reset: true });
+  assert.equal(V().phase, 'over');
+  assert.equal(V().text, '+1:00:00');
+  x('reset');
+  assert.equal(V().done, true); assert.equal(V().phase, 'normal'); assert.equal(V().text, '00:00');
+  t += 60000; assert.equal(V().done, true);
+  x('start'); assert.equal(V().phase, 'over'); assert.equal(V().live, true);
+  x('reset'); x('timer_update', { id, target: '23:30' });
+  assert.equal(V().live, true); assert.equal(V().text, '29:00');
+  x('timer_update', { id, target: '22:00' }); x('reset');
+  t += 20 * 3600 * 1000; // besok 19:01 → target 22:00 berikutnya aktif lagi
+  assert.equal(V().live, true); assert.equal(V().done, false);
+  assert.equal(E.normalize(JSON.parse(JSON.stringify(S))).timer.done, S.timer.done);
+});
