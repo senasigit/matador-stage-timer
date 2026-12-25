@@ -294,3 +294,18 @@ input[type=color].auto { opacity: .35; }
 .connect-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 1000px) { .connect-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .connect-grid { grid-template-columns: 1fr; } }
+
+/* Sinkron online (aplikasi / server lokal) */
+.cloudchip { border: 0; cursor: pointer; font: inherit; }
+.cloudchip.ok .ic { color: var(--green); }
+.cloudchip.wait .ic { color: var(--amber); }
+.cloudchip.bad .ic { color: var(--red); }
+.cloud-box { border: 1px solid var(--line, rgba(255,255,255,.1)); border-radius: 10px; padding: 12px 14px; margin: 12px 0; display: flex; flex-direction: column; gap: 6px; }
+.cloud-line { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.dot.wait { background: var(--amber); box-shadow: 0 0 0 3px rgba(245, 165, 36, .2); }
+.dot.off { background: var(--dim); box-shadow: none; }
+.cloud-more { margin-top: 6px; }
+.cloud-more summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 6px 0; }
+.conn-mode { display: flex; margin: 4px 0 10px; }
+.conn-mode button { flex: 1; justify-content: center; }
+.cloudchip.ok, .cloudchip.wait, .cloudchip.bad { color: var(--text); }

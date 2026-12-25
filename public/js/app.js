@@ -930,7 +930,10 @@
     });
   };
   ST.iceServers = function () {
-    return ST.mode === 'cloud' ? [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] : [];
+    // STUN dipakai bila perangkat bisa berada di jaringan berbeda (versi online, atau aplikasi yang sedang tersinkron online).
+    var cs = ST.state && ST.state.cloudSync;
+    var net = ST.mode === 'cloud' || (cs && cs.status === 'online');
+    return net ? [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] : [];
   };
 
   // ═════════════════════════ Notifikasi kecil ═════════════════════════

@@ -51,6 +51,9 @@ function toInt(v, d) { const n = parseInt(v, 10); return Number.isFinite(n) ? n 
 function detectTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } }
 const uid = () => crypto.randomBytes(5).toString('hex');
 Engine.setUid(uid);
+// Jam server = jam ruang online (Firebase) saat tersambung, supaya timer di web/HP & aplikasi sama persis.
+let clockSkew = 0;
+const now = () => Date.now() + clockSkew;
 const { str, hasTarget, normalizeAction, isExternal } = Engine;
 
 // ───────────────────────────── State ─────────────────────────────
@@ -119,7 +122,7 @@ function saveNow() {
     console.warn('[data] gagal menyimpan:', e.message);
   }
 }
-function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
+function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); cloudDirty(); }
 
 // ───────────────────────────── Perintah ─────────────────────────────
 // Logika timer, pesan, layar & dokumen ada di public/js/engine.js (dipakai juga oleh mode online).
@@ -158,7 +161,7 @@ function cleanOrphans() {
 
 function exec(action, params, from) {
   const p = params && typeof params === 'object' ? params : {};
-  const r = Engine.exec(state, action, p, from, { now: Date.now(), extra: SERVER_ACTIONS });
+  const r = Engine.exec(state, action, p, from, { now: now(), extra: SERVER_ACTIONS });
   if (!r.ok) return { ok: false, error: r.error };
   broadcast();
   scheduleSave();
@@ -182,9 +185,10 @@ function sendSig(to, msg) {
   return n;
 }
 
-function clientCounts() {
+function clientCounts(localOnly) {
   const c = { display: 0, controller: 0, remote: 0 };
   for (const x of clients) if (c[x.role] !== undefined) c[x.role]++;
+  if (!localOnly) for (const k in c) c[k] += cloud.counts[k] || 0; // perangkat yang tersambung lewat internet
   return c;
 }
 
@@ -209,8 +213,10 @@ function publicState() {
     },
     sync: { linkSet: !!state.sync.link, room: linkRoom(state.sync.link), busy: onlineBusy },
     video: state.video,
-    shares: [...shares.values()].map(x => ({ id: x.sid, name: x.name })),
-    devices: [...new Set([...devices.values()].flat())],
+    shares: [...shares.values()].map(x => ({ id: x.sid, name: x.name }))
+      .concat(Object.entries(cloud.shares).filter(([id]) => !shares.has(id)).map(([id, name]) => ({ id, name, online: true }))),
+    devices: [...new Set([...devices.values()].flat().concat(cloud.devices))],
+    cloudSync: cloudPublic(),
     access: { key: secure.key },
     account: { app: APP, email: secure.login ? secure.login.email : '', loggedIn: loggedIn() },
     bridge: {
@@ -218,7 +224,7 @@ function publicState() {
       status: bridgeStatus.state, statusText: bridgeStatus.text, statusAt: bridgeStatus.at,
     },
     serverTz: SERVER_TZ,
-    serverNow: Date.now(),
+    serverNow: now(),
     clients: clientCounts(),
     pin: !!PIN,
     version: VERSION,
@@ -254,10 +260,12 @@ function handleSse(req, res, u) {
   const c = { res, role, sid, local: isLocalReq(req) };
   clients.add(c);
   broadcast();
+  cloudMetaDirty();
   req.on('close', () => {
     clients.delete(c);
     if (sid && ![...clients].some(x => x.sid === sid)) { shares.delete(sid); devices.delete(sid); }
     broadcast();
+    cloudMetaDirty();
   });
 }
 
@@ -492,7 +500,7 @@ function lanIps() {
 }
 
 function statusJson() {
-  const t = Date.now();
+  const t = now();
   const v = Core.computeView(state, t, Core.effectiveTz(Object.assign({ serverTz: SERVER_TZ }, state)));
   const timer = v.timer || {};
   return {
@@ -542,7 +550,7 @@ async function handleApi(req, res, u, pathname) {
   const q = Object.fromEntries(u.searchParams);
   const sub = pathname.slice(5).replace(/\/+$/, '');
 
-  if (sub === 'time') return sendJson(res, 200, { now: Date.now() });
+  if (sub === 'time') return sendJson(res, 200, { now: now() });
   if (sub.startsWith('app/')) return handleAppApi(req, res, q, sub);
   const g = gate(req, q);
   if (g) return sendJson(res, g.code, { ok: false, error: g.error, login: !!g.login, key: !!g.key });
@@ -571,7 +579,9 @@ async function handleApi(req, res, u, pathname) {
     if (sub === 'sig') {
       const to = String(body.to || '');
       if (!/^[a-z0-9]{6,32}$/.test(to) || !body.msg || typeof body.msg !== 'object') return sendJson(res, 400, { ok: false, error: 'Data sinyal tidak valid' });
-      return sendJson(res, 200, { ok: true, delivered: sendSig(to, body.msg) });
+      let n = sendSig(to, body.msg);
+      if (!n && cloudSig(to, body.msg)) n = 1; // penerima tersambung lewat internet
+      return sendJson(res, 200, { ok: true, delivered: n });
     }
     if (!/^[a-z0-9]{6,32}$/.test(sid)) return sendJson(res, 400, { ok: false, error: 'sid tidak valid' });
     if (sub === 'share') {
@@ -581,14 +591,18 @@ async function handleApi(req, res, u, pathname) {
       devices.set(sid, (Array.isArray(body.cams) ? body.cams : []).slice(0, 20).map(c => str(c, 120)).filter(Boolean));
     }
     broadcast();
+    cloudMetaDirty();
     return sendJson(res, 200, { ok: true });
   }
+
+  if (sub.startsWith('sync/')) return handleSyncApi(req, res, sub);
 
   if (sub === 'online/pull' || sub === 'online/push') {
     if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Gunakan POST' });
     let body = {};
     try { body = JSON.parse((await readBody(req)) || '{}'); } catch (e) { /* abaikan */ }
     if (onlineBusy) return sendJson(res, 409, { ok: false, error: 'Masih memproses sinkron sebelumnya…' });
+    if (cs.room && !cs.off) return sendJson(res, 409, { ok: false, error: 'Sinkron otomatis sedang aktif — atur di Pengaturan → Offline & online' });
     const link = String(body.link || '').trim() || state.sync.link;
     onlineBusy = true;
     broadcast();
@@ -682,7 +696,7 @@ async function idToken() {
 function recheckLogin() {
   if (!secure.login) return;
   verifyLogin(secure.login.rt).then(() => broadcast(), e => {
-    if (e.denied) { console.warn('[login]', e.message); secure.login = null; tokCache = null; saveSecure(); broadcast(); }
+    if (e.denied) { console.warn('[login]', e.message); cloudStop(false); secure.login = null; tokCache = null; saveSecure(); broadcast(); }
   });
 }
 
@@ -708,6 +722,7 @@ async function handleAppApi(req, res, q, sub) {
     try {
       const email = await verifyLogin(String(body.rt || ''));
       broadcast();
+      cloudBoot();
       return sendJson(res, 200, { ok: true, email });
     } catch (e) { return sendJson(res, 403, { ok: false, error: e.message }); }
   }
@@ -719,6 +734,7 @@ async function handleAppApi(req, res, q, sub) {
     return sendJson(res, 200, { ok: true, key: secure.key });
   }
   if (sub === 'app/logout') {
+    await cloudStop(true);
     secure.login = null; tokCache = null; saveSecure(); broadcast();
     return sendJson(res, 200, { ok: true });
   }
@@ -775,7 +791,11 @@ async function rtdb(db, method, p, body, query) {
   const text = await r.text();
   let j = null;
   try { j = JSON.parse(text); } catch (e) { /* abaikan */ }
-  if (!r.ok) throw new Error(r.status === 401 ? 'Ditolak database online — akun belum diizinkan atau kunci ruang salah' : (j && j.error) || 'HTTP ' + r.status);
+  if (!r.ok) {
+    const e = new Error(r.status === 401 ? 'Ditolak database online — akun belum diizinkan atau kunci ruang salah' : (j && j.error) || 'HTTP ' + r.status);
+    e.status = r.status;
+    throw e;
+  }
   return j;
 }
 
@@ -885,6 +905,605 @@ async function onlinePush(link) {
   scheduleSave();
   console.log(`[online] dikirim ke ruang ${R}: ${state.rundown.length} timer, ${docs.length} dokumen`);
   return { room: R, timers: state.rundown.length, docs: docs.length, skipped };
+}
+
+// ───────────────────────────── Sinkron otomatis dengan ruang online ─────────────────────────────
+// Aplikasi FOH tetap jalan penuh tanpa internet (server lokal ini sumber utamanya). Begitu ada internet,
+// isi show disalin dua arah dengan satu ruang online, sehingga web & HP bisa ikut dari jaringan mana saja.
+// Bila bagian yang sama diubah di dua tempat saat sinyal putus, isi aplikasi FOH yang dipakai.
+
+const CS_FILE = path.join(DATA_DIR, 'cloudsync.json');
+const SYNC_KEYS = ['rundown', 'currentId', 'timer', 'message', 'presets', 'display', 'docs', 'media', 'logos', 'video'];
+
+function loadCs() {
+  let j = {};
+  try { j = JSON.parse(fs.readFileSync(CS_FILE, 'utf8')) || {}; } catch (e) { j = {}; }
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  return {
+    origin: /^https?:\/\/[^/]+$/.test(j.origin || '') ? j.origin : '',
+    room: /^[a-z0-9]{8,32}$/.test(j.room || '') ? j.room : '',
+    key: /^[a-z0-9]{16,64}$/.test(j.key || '') ? j.key : '',
+    sid: /^[a-z0-9]{12}$/.test(j.sid || '') ? j.sid : randomKey(12),  // nama aplikasi ini di ruang online
+    files: obj(j.files),        // file di data/media → { id, n, size } di ruang online
+    skip: obj(j.skip),          // file yang tidak bisa diunggah (terlalu besar)
+    lastH: obj(j.lastH),        // sidik isi terakhir yang sama di dua sisi, per bagian
+    initial: j.initial === 'local' || j.initial === 'online' ? j.initial : '',
+    off: !!j.off,               // pengguna memutus sinkron
+    pids: Array.isArray(j.pids) ? j.pids.filter(x => typeof x === 'string') : [],
+    skew: Number.isFinite(j.skew) ? j.skew : 0,
+  };
+}
+const cs = loadCs();
+clockSkew = cs.skew;
+function saveCs() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(CS_FILE, JSON.stringify(cs, null, 2), { mode: 0o600 });
+  } catch (e) { console.warn('[online] gagal menyimpan cloudsync.json:', e.message); }
+}
+
+const cloud = {
+  gen: 0, status: 'off', error: '', at: 0, db: '', live: false, streams: [],
+  s: undefined,                                   // salinan isi ruang online (rooms/R/s)
+  counts: {}, shares: {}, devices: [],            // perangkat lain di ruang online
+  echo: {},                                       // bagian yang baru dikirim: tunggu pantulannya
+  pubShares: new Set(), pubPids: new Set(), metaKey: '',
+  dropFiles: new Set(), echoTimer: null, timerSig: '', creating: false,
+  queue: Promise.resolve(), pushTimer: null, recTimer: null, metaTimer: null, retry: null, pending: false,
+};
+
+const syncWanted = () => !!(cs.room && cs.key && !cs.off && secure.login);
+function setCloud(status, error) {
+  if (cloud.status === status && cloud.error === (error || '')) return;
+  const prev = cloud.status;
+  cloud.status = status; cloud.error = error || ''; cloud.at = Date.now();
+  if (status === 'online') console.log(`[online] tersinkron dengan ruang ${cs.room}`);
+  else if (error && status !== prev && status !== 'connecting') console.warn(`[online] ${status}: ${error}`);
+  broadcast();
+}
+function cloudLinks() {
+  if (!cs.room) return null;
+  const o = cs.origin || ONLINE, r = cs.room, k = cs.key;
+  return { hp: `${o}/hp#r=${r}&k=${k}`, display: `${o}/display#r=${r}`, share: `${o}/share#r=${r}`, controller: `${o}/controller#r=${r}&k=${k}` };
+}
+function publicStatus() {
+  if (cs.off) return 'off';
+  if (!secure.login) return cs.room || APP ? 'login' : 'off';
+  if (!cs.room && !APP) return 'off'; // server lokal biasa: sinkron diaktifkan manual
+  return cloud.status === 'off' ? 'connecting' : cloud.status;
+}
+function cloudPublic() {
+  return {
+    linked: !!cs.room, room: cs.room, off: cs.off, status: publicStatus(), app: APP,
+    error: cloud.error, at: cloud.at, pending: cloud.pending, links: cs.off ? null : cloudLinks(),
+  };
+}
+
+// ---------- Sidik isi (urutan kunci tidak berpengaruh) ----------
+function stable(v) {
+  if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+const hashOf = v => crypto.createHash('sha1').update(stable(v)).digest('base64');
+/** Bentuk data seperti disimpan Realtime Database: null, [] dan {} kosong hilang. */
+function dbShape(v) {
+  if (Array.isArray(v)) { const a = v.map(dbShape).filter(x => x !== undefined); return a.length ? a : undefined; }
+  if (v && typeof v === 'object') {
+    const o = {};
+    for (const k of Object.keys(v)) { const x = dbShape(v[k]); if (x !== undefined) o[k] = x; }
+    return Object.keys(o).length ? o : undefined;
+  }
+  return v === null || v === undefined || (typeof v === 'number' && !Number.isFinite(v)) ? undefined : v;
+}
+function view(raw) {
+  const pick = {};
+  for (const k of SYNC_KEYS) if (raw && raw[k] !== undefined) pick[k] = raw[k];
+  const n = Engine.normalize(dbShape(pick) || {}, { cloud: true });
+  const h = {};
+  for (const k of SYNC_KEYS) h[k] = hashOf(n[k]);
+  return { n, h };
+}
+const syncable = d => d.kind === 'text' || (d.status === 'ready' && d.file && cs.files[d.file]);
+/** Isi lokal dalam bentuk ruang online (file diganti ID file online). */
+function localAsCloud() {
+  const o = {};
+  for (const k of SYNC_KEYS) o[k] = state[k];
+  o.docs = state.docs.filter(syncable).map(d => {
+    if (d.kind === 'text') return d;
+    const f = cs.files[d.file];
+    return Object.assign({}, d, { src: f.id, file: f.id, chunks: f.n, size: f.size,
+      mime: d.mime || (d.kind === 'pdf' ? 'application/pdf' : LOGO_MIME[path.extname(d.file).slice(1).toLowerCase()] || 'image/png') });
+  });
+  o.logos = {};
+  for (const k of Engine.LOGO_SLOTS) {
+    const a = state.logos[k], f = a && cs.files[a.file];
+    o.logos[k] = f ? { id: a.id, file: f.id, src: f.id, mime: a.mime, size: f.size, chunks: f.n } : null;
+  }
+  return JSON.parse(JSON.stringify(o));
+}
+function usedFiles() {
+  const used = new Set();
+  for (const d of state.docs) { if (d.file) used.add(d.file); if (d.src) used.add(d.src); }
+  for (const k of Engine.LOGO_SLOTS) if (state.logos[k]) used.add(state.logos[k].file);
+  return used;
+}
+
+// ---------- Antrean: kirim & terima dijalankan satu per satu ----------
+function enqueue(fn) {
+  const gen = cloud.gen;
+  cloud.queue = cloud.queue.then(() => (gen === cloud.gen ? fn() : null)).catch(e => {
+    if (gen !== cloud.gen) return;
+    console.warn('[online]', e.message);
+    if (e.status === 401 || e.status === 403) { setCloud('error', 'Ditolak database online — akun belum diizinkan atau kunci ruang salah'); return; }
+    // jaringan putus: koneksi stream akan tersambung lagi lalu menyelaraskan semuanya
+    clearTimeout(cloud.retry);
+    cloud.retry = setTimeout(() => { if (cloud.live) cloudDirty(); }, 5000);
+  });
+  return cloud.queue;
+}
+function cloudDirty() {
+  if (!syncWanted()) return;
+  cloud.pending = true;
+  clearTimeout(cloud.pushTimer);
+  cloud.pushTimer = setTimeout(() => enqueue(pushNow), 60);
+}
+
+const proofOf = () => ({ k: cs.key, t: { '.sv': 'timestamp' } });
+async function uploadFile(file) {
+  const R = cs.room, full = path.join(MEDIA_DIR, path.basename(file));
+  let buf;
+  try { buf = fs.readFileSync(full); } catch (e) { return; }
+  if (buf.length > CLOUD_MAX) { cs.skip[file] = 1; saveCs(); console.warn(`[online] ${file} lebih dari ${CLOUD_MAX / 1048576} MB — tidak disinkron`); return; }
+  const id = uid() + uid();
+  const n = Math.max(1, Math.ceil(buf.length / CLOUD_CHUNK));
+  for (let i = 0; i < n; i++) {
+    await rtdb(cloud.db, 'PATCH', '', {
+      [`rooms/${R}/f/${id}/${i}`]: buf.subarray(i * CLOUD_CHUNK, (i + 1) * CLOUD_CHUNK).toString('base64'),
+      [`proof/${R}`]: proofOf(),
+    });
+  }
+  cs.files[file] = { id, n, size: buf.length };
+  saveCs();
+}
+async function downloadFile(asset, prefix, fallbackExt) {
+  const parts = Engine.toArray(await rtdb(cloud.db, 'GET', `rooms/${cs.room}/f/${asset.file || asset.id}`)) || [];
+  if (!parts.length) return '';
+  const buf = Buffer.concat(parts.map(b => Buffer.from(String(b), 'base64')));
+  const file = `${prefix}${uid()}.${EXT_BY_MIME[asset.mime] || fallbackExt}`;
+  fs.mkdirSync(MEDIA_DIR, { recursive: true });
+  fs.writeFileSync(path.join(MEDIA_DIR, file), buf);
+  cs.files[file] = { id: asset.file || asset.id, n: parts.length, size: buf.length };
+  return file;
+}
+function localFileOf(cid) {
+  for (const [f, x] of Object.entries(cs.files)) if (x.id === cid && fs.existsSync(path.join(MEDIA_DIR, f))) return f;
+  return '';
+}
+
+async function pushNow() {
+  if (!cloud.live || cs.initial === 'online' || cloud.s === undefined) return;
+  // File baru (dokumen / logo) diunggah dulu
+  for (const d of state.docs) if (d.kind !== 'text' && d.status === 'ready' && d.file && !cs.files[d.file] && !cs.skip[d.file]) await uploadFile(d.file);
+  for (const k of Engine.LOGO_SLOTS) { const a = state.logos[k]; if (a && !cs.files[a.file] && !cs.skip[a.file]) await uploadFile(a.file); }
+
+  const R = cs.room, loc = view(localAsCloud()), upd = {}, sent = [];
+  for (const k of SYNC_KEYS) {
+    if (loc.h[k] === cs.lastH[k]) continue;
+    const v = dbShape(loc.n[k]);
+    upd[`rooms/${R}/s/${k}`] = v === undefined ? null : v;
+    sent.push(k);
+  }
+  const used = usedFiles(), gone = Object.keys(cs.files).filter(f => !used.has(f));
+  for (const f of gone) upd[`rooms/${R}/f/${cs.files[f].id}`] = null; // dokumen yang dihapus di aplikasi
+  const drop = [...cloud.dropFiles];
+  for (const id of drop) upd[`rooms/${R}/f/${id}`] = null;
+  if (!Object.keys(upd).length) { cloud.pending = false; broadcast(); return; }
+  upd[`proof/${R}`] = proofOf();
+  await rtdb(cloud.db, 'PATCH', '', upd);
+  const until = Date.now() + 5000;
+  for (const k of sent) { cs.lastH[k] = loc.h[k]; cloud.echo[k] = { h: loc.h[k], until }; }
+  for (const f of gone) { delete cs.files[f]; delete cs.skip[f]; }
+  for (const id of drop) cloud.dropFiles.delete(id);
+  saveCs();
+  cloud.pending = false;
+  broadcast();
+}
+
+async function reconcile() {
+  if (cloud.s === undefined) return;
+  if (cloud.s === null) { cloud.live = false; setCloud('error', 'Ruang online tidak ditemukan (sudah dihapus?) — buat ruang baru di Pengaturan → Offline & online'); return; }
+  const gen = cloud.gen;
+  const rem = view(cloud.s), loc = view(localAsCloud());
+  const apply = [];
+  let push = false;
+  for (const k of SYNC_KEYS) {
+    const e = cloud.echo[k];
+    if (e) {
+      if (rem.h[k] === e.h || Date.now() > e.until) delete cloud.echo[k];
+      else { // tunggu pantulan kiriman sendiri; bila tidak datang, periksa lagi setelah batas waktunya
+        clearTimeout(cloud.echoTimer);
+        cloud.echoTimer = setTimeout(() => enqueue(reconcile), e.until - Date.now() + 50);
+        continue;
+      }
+    }
+    if (rem.h[k] === loc.h[k]) { cs.lastH[k] = rem.h[k]; continue; }
+    if (cs.initial === 'local') {
+      push = true;
+      if (k === 'docs' || k === 'logos') { // file lama ruang itu tidak dipakai lagi
+        const mine = new Set(Object.values(cs.files).map(x => x.id));
+        const list = k === 'docs' ? rem.n.docs : Engine.LOGO_SLOTS.map(x => rem.n.logos[x]).filter(Boolean);
+        for (const a of list) if (a.file && !mine.has(a.file)) cloud.dropFiles.add(a.file);
+      }
+      continue;
+    }
+    if (cs.initial === 'online') { apply.push(k); continue; }
+    if (rem.h[k] === cs.lastH[k] || loc.h[k] !== cs.lastH[k]) { push = true; continue; } // perubahan lokal menang
+    apply.push(k);
+  }
+  if (apply.length) {
+    const next = {};
+    for (const k of apply) next[k] = rem.n[k];
+    let files = false;
+    if (next.docs) {
+      files = true;
+      const docs = [];
+      for (const d of next.docs) {
+        if (d.kind === 'text') { docs.push(d); continue; }
+        const lf = localFileOf(d.file) || await downloadFile(d, '', d.kind === 'pdf' ? 'pdf' : 'png');
+        if (!lf) continue; // file tidak ada lagi di ruang online
+        const old = state.docs.find(x => x.id === d.id && x.file === lf);
+        docs.push(Object.assign({}, d, { src: old ? old.src : lf, file: lf, chunks: 0, status: 'ready', error: '' }));
+      }
+      // dokumen lokal yang belum bisa disinkron (masih dikonversi / terlalu besar) tetap disimpan
+      for (const d of state.docs) if (!syncable(d) && !docs.some(x => x.id === d.id)) docs.push(d);
+      next.docs = docs;
+    }
+    if (next.logos) {
+      files = true;
+      const logos = { event: null, team: null };
+      for (const s of Engine.LOGO_SLOTS) {
+        const a = next.logos[s];
+        if (!a) continue;
+        const lf = localFileOf(a.file) || await downloadFile(a, 'logo-', 'png');
+        if (lf) logos[s] = { id: a.id, file: lf, src: lf, mime: a.mime, size: a.size, chunks: 0 };
+      }
+      next.logos = logos;
+    }
+    if (gen !== cloud.gen) return; // sinkron dihentikan / pindah ruang saat mengunduh
+    // Selama mengunduh file, FOH mungkin sudah mengubah bagian yang sama: perubahan FOH menang.
+    const now2 = view(localAsCloud());
+    for (const k of Object.keys(next)) if (now2.h[k] !== loc.h[k]) { delete next[k]; push = true; }
+    const applied = Object.keys(next);
+    const oldUsed = usedFiles();
+    Object.assign(state, next);
+    if (!state.rundown.some(t => t.id === state.currentId)) state.currentId = state.rundown[0] ? state.rundown[0].id : null;
+    if (state.media.docId && !state.docs.some(d => d.id === state.media.docId)) state.media.docId = null;
+    const after = view(localAsCloud());
+    for (const k of applied) cs.lastH[k] = after.h[k] === rem.h[k] ? rem.h[k] : cs.lastH[k];
+    if (next.timer) cloud.timerSig = stable(state.timer);
+    if (applied.length) commit();
+    if (files) {
+      // Hanya file milik dokumen / logo yang dihapus di web (bukan file yang sedang di-upload / dikonversi).
+      const used = usedFiles();
+      for (const f of oldUsed) if (!used.has(f)) fs.unlink(path.join(MEDIA_DIR, path.basename(f)), () => {});
+      for (const f of Object.keys(cs.files)) if (!used.has(f)) { if (!oldUsed.has(f)) fs.unlink(path.join(MEDIA_DIR, path.basename(f)), () => {}); delete cs.files[f]; }
+    }
+    if (applied.length) console.log(`[online] diperbarui dari ruang online: ${applied.join(', ')}`);
+  }
+  const wasInitial = cs.initial;
+  cs.initial = '';
+  saveCs();
+  if (push || wasInitial === 'local') cloudDirty();
+  else if (!apply.length && cloud.pending) cloudDirty();
+}
+
+// ---------- Perangkat lain: tanda tersambung, share layar, kamera, sinyal WebRTC ----------
+function cloudMetaDirty() {
+  if (!cloud.live) return;
+  clearTimeout(cloud.metaTimer);
+  cloud.metaTimer = setTimeout(() => enqueue(pushMeta), 300);
+}
+async function pushMeta(force) {
+  if (!cloud.live) return;
+  const R = cs.room, c = clientCounts(true), want = {};
+  for (const role of ['display', 'controller', 'remote']) for (let i = 0; i < Math.min(c[role], 20); i++) want[`${cs.sid}-${role[0]}${i}`] = role;
+  const sh = {};
+  for (const [sid, x] of shares) sh[sid] = { name: x.name };
+  const cams = [...new Set([...devices.values()].flat())].slice(0, 20);
+  const key = stable([want, sh, cams]);
+  if (!force && key === cloud.metaKey) return;
+  const camsChanged = force || stable(cams) !== cloud.camsKey;
+  const upd = {};
+  for (const pid of new Set([...cloud.pubPids, ...cs.pids])) if (!want[pid]) upd[`rooms/${R}/p/${pid}`] = null;
+  for (const pid in want) if (!cloud.pubPids.has(pid)) upd[`rooms/${R}/p/${pid}`] = want[pid];
+  for (const sid of cloud.pubShares) if (!sh[sid]) upd[`rooms/${R}/shares/${sid}`] = null;
+  for (const sid in sh) upd[`rooms/${R}/shares/${sid}`] = { name: sh[sid].name, at: { '.sv': 'timestamp' } };
+  if (Object.keys(upd).length) await rtdb(cloud.db, 'PATCH', '', upd);
+  cloud.pubPids = new Set(Object.keys(want));
+  cloud.pubShares = new Set(Object.keys(sh));
+  cs.pids = [...cloud.pubPids];
+  cloud.metaKey = key;
+  saveCs();
+  if (camsChanged) { cloud.camsKey = stable(cams); await measureClock(cams); }
+}
+// Selisih jam komputer ini dengan jam server Firebase (diukur saat menulis daftar kamera).
+async function measureClock(cams) {
+  let best = null;
+  for (let i = 0; i < 3; i++) {
+    const t0 = Date.now();
+    const j = await rtdb(cloud.db, 'PUT', `rooms/${cs.room}/dev/${cs.sid}`, { cams: cams || [], at: { '.sv': 'timestamp' } });
+    const t1 = Date.now();
+    if (j && Number.isFinite(j.at) && (!best || t1 - t0 < best.rtt)) best = { rtt: t1 - t0, off: j.at - (t0 + t1) / 2 };
+    if (best && best.rtt < 150) break;
+  }
+  if (best && best.rtt < 3000) {
+    const skew = Math.round(best.off);
+    if (Math.abs(skew - clockSkew) > 30) {
+      // Timer yang sedang jalan tetap menunjukkan sisa waktu yang sama setelah jam diselaraskan.
+      const d = skew - clockSkew;
+      clockSkew = skew; cs.skew = skew; saveCs();
+      // (timer yang dimulai dari web sudah memakai jam server, jadi tidak digeser)
+      if (state.timer.running && state.timer.startedAt && stable(state.timer) !== cloud.timerSig) { state.timer.startedAt += d; commit(); } else broadcast();
+    }
+  }
+}
+function cloudSig(to, msg) {
+  if (!cloud.live || !/^[a-z0-9]{6,32}$/.test(to)) return false;
+  const m = Object.assign({}, msg, { t: { '.sv': 'timestamp' } });
+  rtdb(cloud.db, 'POST', `rooms/${cs.room}/sig/${to}`, m).catch(e => console.warn('[online] sinyal gagal:', e.message));
+  return true;
+}
+
+// ---------- Stream dari Firebase (REST, text/event-stream) ----------
+function setAt(root, parts, v) {
+  if (!parts.length) return v;
+  root = root && typeof root === 'object' ? root : {};
+  let o = root;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!o[parts[i]] || typeof o[parts[i]] !== 'object') o[parts[i]] = {};
+    o = o[parts[i]];
+  }
+  const last = parts[parts.length - 1];
+  if (v === null) delete o[last]; else o[last] = v;
+  return root;
+}
+function applyEvent(root, ev, p, data) {
+  const parts = String(p || '/').split('/').filter(Boolean);
+  if (ev === 'put') return setAt(root, parts, data);
+  let out = root;
+  for (const k of Object.keys(data || {})) out = setAt(out, parts.concat(k.split('/').filter(Boolean)), data[k]);
+  return out;
+}
+function openStream(p, onData) {
+  const ac = new AbortController();
+  let last = Date.now();
+  const wd = setInterval(() => { if (Date.now() - last > 75000) ac.abort(); }, 5000);
+  const done = (async () => {
+    const qs = new URLSearchParams({ auth: await idToken() });
+    if (EMU) qs.set('ns', 'matador-stage-timer-default-rtdb');
+    const r = await fetch(`${cloud.db}/${p}.json?${qs}`, { headers: { Accept: 'text/event-stream' }, signal: ac.signal });
+    if (!r.ok) { const e = new Error(r.status === 401 ? 'Ditolak database online — akun belum diizinkan' : 'HTTP ' + r.status); e.status = r.status; throw e; }
+    const dec = new TextDecoder();
+    let buf = '';
+    for await (const chunk of r.body) {
+      last = Date.now();
+      buf += dec.decode(chunk, { stream: true }).replace(/\r/g, '');
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        let ev = '', data = '';
+        for (const line of block.split('\n')) {
+          if (line.startsWith('event:')) ev = line.slice(6).trim();
+          else if (line.startsWith('data:')) data += line.slice(5).trim();
+        }
+        if (ev === 'put' || ev === 'patch') { const j = JSON.parse(data); onData(ev, j.path, j.data); }
+        else if (ev === 'cancel') { const e = new Error('Akses ke ruang online ditolak'); e.status = 401; throw e; }
+        else if (ev === 'auth_revoked') { tokCache = null; const e = new Error('Sesi login diperbarui'); e.revoked = true; throw e; }
+      }
+    }
+    const e = new Error('Koneksi online ditutup server');
+    e.revoked = true; // ditutup rapi oleh server: sambung ulang langsung
+    throw e;
+  })().finally(() => clearInterval(wd));
+  return { close: () => ac.abort(), done };
+}
+
+async function cloudRun(gen) {
+  let delay = 2000;
+  while (gen === cloud.gen && syncWanted()) {
+    const t0 = Date.now();
+    const mirrors = { p: {}, shares: {}, dev: {}, sig: {} };
+    const streams = [];
+    const mine = () => gen === cloud.gen; // putaran lama (setelah sambung ulang / pindah ruang) tidak boleh mengubah apa pun
+    let quick = false;
+    try {
+      if (cloud.status !== 'offline' && cloud.status !== 'online') setCloud('connecting'); // tidak berkedip saat sambung ulang
+      const db = await onlineDb(cs.origin || ONLINE);
+      if (!(await idToken())) { setCloud('login', 'Masuk dengan akun Google kru dulu'); return; }
+      if (!mine()) return;
+      cloud.db = db;
+      cloud.s = undefined;
+      const R = cs.room;
+      let gotS;
+      const ready = new Promise(resolve => { gotS = resolve; });
+      streams.push(openStream(`rooms/${R}/s`, (ev, p, data) => {
+        if (!mine()) return;
+        cloud.s = applyEvent(cloud.s === undefined ? null : cloud.s, ev, p, data);
+        if (cloud.s && typeof cloud.s === 'object' && !Object.keys(cloud.s).length) cloud.s = null;
+        gotS();
+        clearTimeout(cloud.recTimer);
+        cloud.recTimer = setTimeout(() => enqueue(reconcile), 40);
+      }));
+      const side = (name, after) => streams.push(openStream(`rooms/${R}/${name}`, (ev, p, data) => {
+        if (!mine()) return;
+        mirrors[name] = applyEvent(mirrors[name], ev, p, data) || {};
+        after(mirrors[name]);
+      }));
+      side('p', v => {
+        const c = { display: 0, controller: 0, remote: 0 };
+        for (const k in v) if (!k.startsWith(cs.sid) && c[v[k]] !== undefined) c[v[k]]++;
+        cloud.counts = c; broadcast();
+      });
+      side('shares', v => {
+        const o = {};
+        for (const k in v) if (/^[a-z0-9]{6,32}$/.test(k) && !shares.has(k)) o[k] = str((v[k] && v[k].name) || 'Laptop', 60);
+        cloud.shares = o; broadcast();
+      });
+      side('dev', v => {
+        const out = new Set();
+        for (const k in v) if (k !== cs.sid) (Engine.toArray(v[k] && v[k].cams) || []).forEach(c => c && out.add(str(c, 120)));
+        cloud.devices = [...out]; broadcast();
+      });
+      side('sig', v => {
+        for (const to of Object.keys(v)) {
+          if (![...clients].some(c => c.sid === to)) continue;
+          for (const id of Object.keys(v[to] || {})) {
+            const m = v[to][id];
+            delete v[to][id];
+            if (m && typeof m === 'object') { delete m.t; sendSig(to, m); }
+            rtdb(db, 'DELETE', `rooms/${R}/sig/${to}/${id}`).catch(() => {});
+          }
+        }
+      });
+      cloud.streams = streams;
+      const failed = Promise.race(streams.map(s => s.done));
+      let timer;
+      const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('Tidak ada jawaban dari ruang online')), 30000); });
+      try { await Promise.race([ready, failed, timeout]); } finally { clearTimeout(timer); }
+      if (!mine()) return;
+      cloud.live = cloud.s !== null;
+      if (cloud.live) {
+        setCloud('online');
+        enqueue(() => pushMeta(true));
+      }
+      const tick = setInterval(() => { if (mine() && cloud.live) enqueue(() => pushMeta(true)); }, 10 * 60000);
+      await failed.finally(() => clearInterval(tick));
+    } catch (e) {
+      if (!mine()) return;
+      if (e.revoked) quick = true; // token login habis (tiap ± 1 jam): sambung ulang langsung, tanpa tampil offline
+      else {
+        const denied = e.status === 401 || e.status === 403 || e.denied;
+        if (cloud.status !== 'error' || denied) setCloud(denied ? 'error' : 'offline', denied ? e.message : 'Tidak ada internet — aplikasi tetap jalan, sinkron otomatis saat internet kembali');
+      }
+    } finally {
+      for (const s of streams) s.close();
+      if (mine()) {
+        cloud.streams = [];
+        cloud.live = false;
+        cloud.counts = {}; cloud.shares = {}; cloud.devices = [];
+        cloud.pubPids = new Set(); cloud.pubShares = new Set(); cloud.metaKey = '';
+        broadcast();
+      }
+    }
+    if (quick) { delay = 2000; await new Promise(r => setTimeout(r, 500)); continue; }
+    if (Date.now() - t0 > 60000) delay = 2000;
+    await new Promise(r => setTimeout(r, delay));
+    delay = Math.min(30000, delay * 2);
+  }
+}
+
+/** Mulai / ulangi sinkron (dipanggil saat start, setelah login, setelah menyambung ruang). */
+function cloudBoot() {
+  if (!secure.login || cs.off) return;
+  if (!cs.room) {
+    if (APP && !cloud.creating) {
+      cloud.creating = true;
+      cloudCreate().catch(e => {
+        console.warn('[online] belum bisa membuat ruang online:', e.message);
+        setCloud('offline', 'Belum ada internet — ruang online dibuat otomatis begitu internet tersedia');
+        setTimeout(cloudBoot, 30000).unref();
+      }).finally(() => { cloud.creating = false; });
+    }
+    return;
+  }
+  for (const st of cloud.streams) st.close(); // putaran lama berhenti sendiri
+  cloud.streams = [];
+  cloud.live = false;
+  cloud.gen++;
+  cloud.echo = {};
+  cloudRun(cloud.gen);
+}
+async function cloudStop(clearRemote) {
+  const wasLive = cloud.live, R = cs.room;
+  cloud.gen++;
+  for (const s of cloud.streams) s.close();
+  cloud.streams = [];
+  cloud.live = false;
+  clearTimeout(cloud.pushTimer); clearTimeout(cloud.metaTimer); clearTimeout(cloud.recTimer);
+  if (wasLive && R) {
+    // hapus tanda tersambung & share dari aplikasi ini
+    const upd = {};
+    for (const pid of new Set([...cloud.pubPids, ...cs.pids])) upd[`rooms/${R}/p/${pid}`] = null;
+    for (const sid of cloud.pubShares) upd[`rooms/${R}/shares/${sid}`] = null;
+    upd[`rooms/${R}/dev/${cs.sid}`] = null;
+    await rtdb(cloud.db, 'PATCH', '', upd).then(() => { cs.pids = []; saveCs(); }, () => {});
+  }
+  cloud.counts = {}; cloud.shares = {}; cloud.devices = [];
+  cloud.pubPids = new Set(); cloud.pubShares = new Set();
+  setCloud('off');
+  if (clearRemote) broadcast();
+}
+
+/** Buat ruang online baru berisi show di aplikasi ini. */
+async function cloudCreate() {
+  if (!secure.login) throw new Error('Masuk dengan akun Google kru dulu');
+  const db = await onlineDb(ONLINE);
+  if (!(await idToken())) throw new Error('Masuk dengan akun Google kru dulu');
+  const room = randomKey(12), key = randomKey(24);
+  await rtdb(db, 'PATCH', '', {
+    [`keys/${room}`]: key,
+    [`proof/${room}`]: { k: key, t: { '.sv': 'timestamp' } },
+    [`rooms/${room}/s/display`]: dbShape(state.display),
+  });
+  await cloudUse({ origin: ONLINE, room, key }, 'local');
+  console.log(`[online] ruang online baru dibuat: ${room}`);
+  return room;
+}
+async function cloudUse(L, prefer) {
+  await cloudStop(false);
+  const same = L.room === cs.room;
+  Object.assign(cs, { origin: L.origin, room: L.room, key: L.key, files: same ? cs.files : {}, skip: same ? cs.skip : {}, lastH: {}, initial: prefer, off: false, pids: [] });
+  cloud.dropFiles = new Set();
+  saveCs();
+  broadcast();
+  cloudBoot();
+}
+
+async function handleSyncApi(req, res, sub) {
+  if (!isLocalReq(req)) return sendJson(res, 403, { ok: false, error: 'Hanya dari komputer FOH' });
+  if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Gunakan POST' });
+  let body = {};
+  try { body = JSON.parse((await readBody(req)) || '{}'); } catch (e) { /* abaikan */ }
+  try {
+    if (!secure.login) throw new Error('Masuk dengan akun Google kru dulu (Pengaturan → Akun & akses)');
+    if (sub === 'sync/create') {
+      if (cs.room && !cs.off && !body.force) throw new Error('Sudah tersambung ke ruang ' + cs.room);
+      const room = await cloudCreate();
+      return sendJson(res, 200, { ok: true, room });
+    }
+    if (sub === 'sync/link') {
+      const L = parseRoomLink(body.link);
+      if (!L.key) throw new Error('Pakai link CONTROLLER (yang memuat kunci k=…), bukan link layar');
+      const db = await onlineDb(L.origin);
+      if (!(await rtdb(db, 'GET', `rooms/${L.room}/s`, undefined, 'shallow=true'))) throw new Error('Ruang online tidak ditemukan');
+      await cloudUse(L, body.prefer === 'local' ? 'local' : 'online');
+      return sendJson(res, 200, { ok: true, room: L.room });
+    }
+    if (sub === 'sync/off') {
+      await cloudStop(false);
+      cs.off = true; saveCs(); broadcast();
+      return sendJson(res, 200, { ok: true });
+    }
+    if (sub === 'sync/on') {
+      cs.off = false; saveCs(); cloudBoot(); broadcast();
+      return sendJson(res, 200, { ok: true });
+    }
+  } catch (e) {
+    return sendJson(res, 400, { ok: false, error: e.message });
+  }
+  return sendJson(res, 404, { ok: false, error: 'Tidak dikenal' });
 }
 
 const LOGO_MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
@@ -1121,14 +1740,18 @@ server.listen(PORT, '0.0.0.0', () => {
   cleanOrphans();
   recheckLogin();
   setInterval(recheckLogin, 6 * 3600 * 1000).unref();
+  cloudBoot();
   if (process.send) process.send({ ready: true, port: PORT });
 });
 
+let shuttingDown = false;
 function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
   saveNow();
-  process.exit(0);
+  // Hapus tanda "tersambung" aplikasi ini dari ruang online (maks. 1,5 detik), lalu keluar.
+  Promise.race([cloudStop(false), new Promise(r => setTimeout(r, 1500))]).then(() => process.exit(0), () => process.exit(0));
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 process.on('disconnect', shutdown); // aplikasi desktop ditutup
-process.on('SIGTERM', shutdown);

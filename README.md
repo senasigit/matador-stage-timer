@@ -234,10 +234,8 @@ bisa mengirim HTTP POST yang sama.
   controller yang sudah tersambung sebelumnya disimpan dan dikirim otomatis begitu sinyal kembali.
 - **Membuka halaman tanpa internet**: setelah pernah dibuka sekali, controller, layar & HP tetap bisa dibuka
   (aplikasi disimpan di perangkat). Tampil salinan terakhir; dokumen, lirik & logo yang pernah tampil ikut tersimpan.
-- **Internet venue tidak bisa diandalkan sama sekali**: pakai server lokal (`start.command`, tanpa internet).
-  Di controller lokal buka **Pengaturan → Offline & online**, tempel link *Controller* versi online, lalu
-  **Ambil dari online**: rundown, pesan cepat, dokumen, lirik, logo & gaya layar ikut pindah.
-  **Kirim ke online** melakukan sebaliknya.
+- **Internet venue tidak bisa diandalkan sama sekali**: pakai aplikasi Mac / Windows (bagian 10). Aplikasi
+  jalan penuh tanpa internet dan otomatis tersinkron dengan ruang online saat internet ada.
 - **Hapus ruang** (Pengaturan → Offline & online) menghapus seluruh isi ruang dari internet setelah show.
 
 ### Deploy ulang (pengembang)
@@ -279,6 +277,20 @@ Installer ada di <https://github.com/senasigit/matador-stage-timer/releases/late
 - Login Google sekali (browser terbuka, lalu kembali ke aplikasi otomatis).
 - Aplikasi menjalankan server lokal (port 3000, QLab OSC 7777), jadi HP / layar lain / QLab di jaringan venue
   bisa tersambung seperti server lokal dan tetap jalan tanpa internet.
+- **Sinkron online otomatis**: setelah login, aplikasi otomatis membuat **ruang online** dan menyimpan seluruh
+  isi show ke sana (rundown, timer berjalan, pesan, gaya layar, dokumen, lirik, logo, sumber video).
+  Perubahan dari aplikasi, versi web, dan HP saling sinkron dalam ± 0,2 detik.
+  - **Tanpa internet** aplikasi tetap jalan normal. Layar & HP di Wi-Fi venue tetap tersambung. Perubahan
+    dikirim otomatis begitu internet kembali (chip **Online / Offline** di header).
+  - Bila bagian yang sama diubah di aplikasi **dan** di web selama internet putus, **isi aplikasi FOH yang dipakai**.
+    Bagian lain yang hanya diubah di web tetap diambil.
+  - **Hubungkan HP** punya dua pilihan: **Lewat internet** (link versi online, bisa dari Wi-Fi mana saja atau
+    data seluler, wajib login Google kru) dan **Wi-Fi venue** (link lokal, tanpa internet).
+  - Share layar & sinyal video juga lewat ruang online, jadi laptop presenter di jaringan lain tetap bisa
+    tampil di layar panggung (di jaringan seluler yang ketat kadang tidak bisa tersambung).
+  - **Pengaturan → Offline & online**: status, *Buka versi web*, *Matikan sinkron*, atau *Pindah ke ruang
+    online lain* (tempel link Controller dari versi web, pilih memakai isi ruang online atau isi aplikasi).
+  - Jam aplikasi diselaraskan dengan jam server online, jadi hitungan mundur di web / HP sama persis.
 - **Update**: setiap `firebase deploy`, aplikasi mengunduh tampilan & fitur terbaru di latar belakang
   (dicek tanda tangan & isinya), lalu memakainya saat aplikasi dibuka lagi atau lewat menu **Bantuan →
   Mulai ulang untuk update**. Tidak pernah memasang sendiri di tengah show. Jika ada perubahan di aplikasinya

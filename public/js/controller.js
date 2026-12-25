@@ -128,7 +128,11 @@
     renderBridgeStatus();
     if ($('dlgStyle').open) fillStyle();
     if ($('dlgSettings').open) renderSync();
+    renderCloudChip();
+    const cSig = S.cloudSync ? [S.cloudSync.status, S.cloudSync.links && S.cloudSync.links.hp].join('|') : '';
+    if (cSig !== lastConnSig) { lastConnSig = cSig; if ($('dlgConnect').open) renderConnect(); }
   }
+  let lastConnSig = '';
 
   function setCount(id, n, label) {
     const el = $(id);
@@ -737,7 +741,22 @@
       });
       return;
     }
+    const cl = S && !S.cloud && S.cloudSync ? S.cloudSync : null;
+    const canNet = !!(cl && cl.links);
+    $('connMode').hidden = !canNet;
+    if (canNet && connMode === 'net') {
+      $('ipPick').hidden = true;
+      const st = cl.status === 'online' ? '' : ' <b style="color:var(--amber)">Saat ini aplikasi belum tersambung internet — link ini mulai jalan begitu internet ada.</b>';
+      $('connectNote').innerHTML = 'Lewat internet — HP / laptop cukup punya <b>internet</b> (Wi-Fi mana saja atau data seluler), tidak harus satu Wi-Fi. Perangkat harus <b>login Google</b> dengan email kru.' + st;
+      [['Hp', cl.links.hp], ['Display', cl.links.display], ['Share', cl.links.share], ['Ctrl', cl.links.controller]].forEach(([k, url]) => {
+        $('url' + k).textContent = url;
+        try { $('qr' + k).innerHTML = QR.svg(url); } catch (e) { $('qr' + k).textContent = ''; }
+      });
+      return;
+    }
     if (!info) { loadInfo().then(j => { if (j) renderConnect(); }); return; }
+    $('connectNote').innerHTML = canNet ? 'Wi-Fi venue — tetap jalan <b>tanpa internet</b>. Perangkat harus tersambung ke <b>Wi-Fi / LAN yang sama</b> dengan komputer ini.'
+      : 'Semua perangkat harus tersambung ke <b>Wi-Fi / LAN yang sama</b> dengan komputer ini. Scan QR dengan kamera HP, atau ketik alamatnya di browser.';
     const local = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(location.hostname);
     const pick = $('ipPick');
     pick.hidden = !(local && info.ips.length > 1);
@@ -755,7 +774,20 @@
     });
     if (local && !info.ips.length) ST.toast('Komputer ini belum tersambung ke jaringan Wi-Fi/LAN', 'err');
   }
-  $('btnConnect').addEventListener('click', () => { renderConnect(); $('dlgConnect').showModal(); });
+  let connMode = 'net';
+  $('connMode').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    connMode = b.dataset.v;
+    $('connMode').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    renderConnect();
+  });
+  $('btnConnect').addEventListener('click', () => {
+    // Default: lewat internet bila aplikasi sedang online, selain itu Wi-Fi venue.
+    connMode = S && S.cloudSync && S.cloudSync.status === 'online' ? 'net' : 'lan';
+    $('connMode').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.v === connMode));
+    renderConnect();
+    $('dlgConnect').showModal();
+  });
   $('ipSelect').addEventListener('change', e => { selectedIp = e.target.value; renderConnect(); });
   document.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => ST.copy($(b.dataset.copy).textContent)));
 
@@ -929,53 +961,85 @@
   $('qlabSteps').addEventListener('click', e => { const c = e.target.closest('#qUrl'); if (c) ST.copy(c.textContent); });
 
   // ───────── Pengaturan: offline & online ─────────
-  let syncMsg = null;
+  // Status sinkron online aplikasi (server lokal) — dipakai chip di header & tab Offline & online
+  const CLOUD_TXT = {
+    online: ['ok', 'Tersinkron online', 'Isi show tersimpan di ruang online & ikut berubah dari web / HP mana saja.'],
+    connecting: ['wait', 'Menyambung ke online…', 'Menghubungi ruang online…'],
+    offline: ['wait', 'Offline — aplikasi tetap jalan', 'Tidak ada internet. Aplikasi, layar & HP di Wi-Fi venue tetap jalan normal; perubahan dikirim otomatis saat internet kembali.'],
+    error: ['bad', 'Sinkron bermasalah', ''],
+    login: ['wait', 'Belum login', 'Masuk dengan akun Google kru (Pengaturan → Akun & akses) supaya isi show tersimpan online.'],
+    off: ['off', 'Sinkron online mati', 'Aplikasi hanya jalan di Wi-Fi venue. HP di luar jaringan ini tidak bisa tersambung.'],
+  };
+  function cloudInfo() {
+    const c = (S && S.cloudSync) || {};
+    const st = CLOUD_TXT[c.status] ? c.status : 'off';
+    const t = CLOUD_TXT[st] || CLOUD_TXT.off;
+    return { c, st, cls: t[0], title: t[1], text: c.error && st !== 'online' ? c.error : t[2] };
+  }
+  function renderCloudChip() {
+    const chip = $('cloudChip');
+    const cs = S && S.cloudSync;
+    if (!cs || S.cloud || (!cs.app && !cs.linked)) { chip.hidden = true; return; }
+    const i = cloudInfo();
+    chip.hidden = false;
+    chip.className = 'pill cloudchip ' + i.cls;
+    chip.querySelector('span').textContent = i.st === 'online' ? 'Online' : i.st === 'offline' ? 'Offline' : i.st === 'off' ? 'Online mati' : i.st === 'error' ? 'Online error' : 'Menyambung…';
+    chip.title = i.title + (i.text ? ' — ' + i.text : '');
+  }
+  $('cloudChip').addEventListener('click', () => {
+    fillSettings();
+    $('setTabs').querySelector('[data-tab=sync]').click();
+    $('dlgSettings').showModal();
+  });
   function renderSync() {
     if (!S) return;
     $('syncLocal').hidden = !!S.cloud;
     $('syncCloud').hidden = !S.cloud;
     if (S.cloud) { $('syncCtrlLink').textContent = ST.link('/controller', true); return; }
-    const y = S.sync || {};
-    const busy = !!y.busy;
-    $('syncPull').disabled = $('syncPush').disabled = busy;
-    const el = $('syncStatus');
-    if (busy) { el.textContent = 'Sedang sinkron dengan versi online… (tergantung ukuran file & sinyal)'; el.className = 'st-status'; return; }
-    if (syncMsg) { el.textContent = syncMsg[0]; el.className = 'st-status ' + syncMsg[1]; return; }
-    el.textContent = y.linkSet ? `Link tersimpan — ruang ${y.room || '?'} (kosongkan kolom untuk memakai link ini)` : '';
-    el.className = 'st-status';
+    const i = cloudInfo();
+    $('cloudDot').className = 'dot ' + (i.cls === 'bad' ? '' : i.cls);
+    $('cloudTitle').textContent = i.title + (i.c.room ? ` · ruang ${i.c.room}` : '');
+    $('cloudText').textContent = i.text;
+    $('cloudText').className = 'st-status' + (i.cls === 'bad' ? ' error' : '');
+    const logged = !!(S.account && S.account.loggedIn);
+    $('cloudOn').hidden = !(i.c.off || (!i.c.linked && i.st === 'off'));
+    $('cloudOn').disabled = !logged;
+    $('cloudOff').hidden = !!i.c.off || !i.c.linked;
+    $('cloudOpen').hidden = !(i.c.links && i.c.links.controller);
+    if (i.st === 'error' && !renderSync.opened) { renderSync.opened = true; document.querySelector('.cloud-more').open = true; }
   }
-  function syncRun(kind) {
+  function syncPost(sub, body, okMsg) {
+    return fetch('/api/sync/' + sub, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify(body || {}) })
+      .then(r => r.json()).catch(() => ({ ok: false, error: 'Aplikasi tidak menjawab' }))
+      .then(j => { if (j && j.ok) { if (okMsg) ST.toast(okMsg); } else ST.toast((j && j.error) || 'Gagal', 'err'); return j; });
+  }
+  $('cloudOn').addEventListener('click', () => {
+    const c = (S && S.cloudSync) || {};
+    syncPost(c.linked ? 'on' : 'create', {}, 'Sinkron online aktif');
+  });
+  $('cloudOff').addEventListener('click', () => {
+    if (!confirm('Matikan sinkron online?\nAplikasi tetap jalan di Wi-Fi venue, tapi web & HP lewat internet tidak ikut berubah.')) return;
+    syncPost('off', {}, 'Sinkron online dimatikan');
+  });
+  $('cloudOpen').addEventListener('click', () => { const c = S.cloudSync || {}; if (c.links) window.open(c.links.controller, '_blank'); });
+  $('syncPrefer').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $('syncPrefer').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  });
+  $('cloudLink').addEventListener('click', () => {
     const link = $('syncLink').value.trim();
-    if (!link && !(S.sync && S.sync.linkSet)) { ST.toast('Tempel dulu link controller versi online', 'err'); return; }
-    const q = kind === 'pull'
-      ? 'Ambil isi show dari versi online?\nRundown, pesan cepat, dokumen, lirik, logo & gaya layar di server lokal ini akan DIGANTI.'
-      : 'Kirim isi server lokal ini ke versi online?\nIsi ruang online akan DIGANTI.';
-    if (!confirm(q)) return;
-    syncMsg = null;
-    const send = retried => fetch('/api/online/' + kind, {
-      method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ link }),
-    }).then(r => {
-      if (r.status === 401 && !retried && ST.askPin()) return send(true);
-      return r.json();
-    });
-    $('syncPull').disabled = $('syncPush').disabled = true;
-    $('syncStatus').textContent = kind === 'pull' ? 'Mengambil dari online…' : 'Mengirim ke online…';
-    send(false).then(j => {
-      if (j && j.ok) {
-        const d = j.data || {};
-        const sk = Array.isArray(d.skipped) ? d.skipped.length : (d.skipped || 0);
-        const txt = `${kind === 'pull' ? 'Berhasil diambil' : 'Berhasil dikirim'}: ${d.timers || 0} timer, ${d.docs || 0} dokumen${sk ? ` (${sk} file dilewati)` : ''}`;
-        syncMsg = ['✓ ' + txt, 'ok'];
-        $('syncLink').value = '';
-        ST.toast(txt);
-      } else {
-        syncMsg = ['⚠ ' + ((j && j.error) || 'Gagal'), 'error'];
-        ST.toast((j && j.error) || 'Sinkron gagal', 'err');
-      }
-    }, () => { syncMsg = ['⚠ Server lokal tidak menjawab', 'error']; }).then(renderSync);
-  }
-  $('syncPull').addEventListener('click', () => syncRun('pull'));
-  $('syncPush').addEventListener('click', () => syncRun('push'));
+    if (!link) { ST.toast('Tempel dulu link controller versi online', 'err'); return; }
+    const prefer = $('syncPrefer').querySelector('.on').dataset.v;
+    if (!confirm(prefer === 'online'
+      ? 'Sambungkan ke ruang itu dan PAKAI ISI RUANG ONLINE?\nRundown, pesan cepat, dokumen, lirik, logo & gaya layar di aplikasi ini akan DIGANTI.'
+      : 'Sambungkan ke ruang itu dan PAKAI ISI APLIKASI INI?\nIsi ruang online itu akan DIGANTI.')) return;
+    $('cloudLink').disabled = true;
+    syncPost('link', { link, prefer }, 'Tersambung ke ruang online').then(j => { $('cloudLink').disabled = false; if (j && j.ok) $('syncLink').value = ''; });
+  });
+  $('cloudNew').addEventListener('click', () => {
+    if (!confirm('Buat ruang online baru berisi show di aplikasi ini?\nLink web / HP lama (ruang sebelumnya) tidak ikut berubah lagi.')) return;
+    syncPost('create', { force: true }, 'Ruang online baru dibuat');
+  });
   $('syncCopy').addEventListener('click', () => ST.copy($('syncCtrlLink').textContent));
   $('roomDelete').addEventListener('click', () => {
     if (!confirm('Hapus ruang online ini?\n\nSemua rundown, dokumen, lirik & logo di internet akan dihapus, dan semua link ruang ini (layar, HP, controller) berhenti bekerja.')) return;
