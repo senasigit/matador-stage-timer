@@ -98,10 +98,11 @@ Kartu **Output & sumber video** di controller (juga tombol *Timer / Video / Vide
   Di jaringan lokal, browser hanya mengizinkan share dari https / aplikasi: pakai versi online, atau pasang
   aplikasi di laptop presentasi → menu **Bagikan layar → Bagikan layar laptop ini**, lalu tempel link tadi.
 - QLab / API: `/video/layout timer|source|mix`.
-- **Preview output di HP**: Remote HP menampilkan output panggung yang sama persis (timer, pesan, dokumen / lirik,
-  logo, video kamera / HDMI / share layar). Ketuk preview untuk layar penuh, ketuk lagi untuk kembali.
-  Video kamera / capture card diteruskan dari komputer **layar panggung** (harus terbuka), lewat Wi-Fi venue
-  maupun lewat internet. Maks. 8 preview video sekaligus per layar panggung.
+- **Preview di HP**: Remote HP menampilkan timer & pesan persis seperti di layar panggung (warna, TIMES UP!,
+  logo, jam). Sumber video dan dokumen sengaja tidak ditayangkan di HP supaya angka tetap besar dan terbaca
+  (dan hemat kuota). Ketuk preview untuk layar penuh, ketuk lagi untuk kembali.
+- **Preview controller di laptop lain**: video kamera / capture card diteruskan dari komputer **layar panggung**
+  (harus terbuka), lewat Wi-Fi venue maupun lewat internet. Maks. 8 preview video sekaligus.
 
 ## 4. Dokumen, presentasi & lirik (PDF, PowerPoint, Word, Excel, gambar, .txt)
 

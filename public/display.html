@@ -196,6 +196,8 @@
   var C = window.STCore;
   var preview = /[?&]preview=1/.test(location.search);
   if (preview) document.body.className = 'preview';
+  // HP: hanya timer & pesan (tanpa video / dokumen) supaya angka tetap besar dan terbaca
+  var timerOnly = preview && /[?&]only=timer/.test(location.search);
   function $(id) { return document.getElementById(id); }
 
   var stage = $('stage'), elTimer = $('timer'), elTimesUp = $('timesUp'), elBox = $('timerbox'), elTitle = $('title'),
@@ -402,7 +404,7 @@
   }
 
   function updateDoc() {
-    var doc = currentDoc();
+    var doc = timerOnly ? null : currentDoc();
     cls('doc-on', !!doc);
     cls('pip-on', !!doc && S.media.pip !== false);
     cls('doc-text', !!doc && doc.kind === 'text');
@@ -476,7 +478,7 @@
   }
   function updateVideo() {
     var V = S.video || {};
-    var on = V.layout !== 'timer' && !!V.src;
+    var on = !timerOnly && V.layout !== 'timer' && !!V.src;
     cls('vid-on', on);
     cls('vid-mix', on && V.layout === 'mix');
     cls('vid-cover', V.fit === 'cover');
