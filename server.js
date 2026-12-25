@@ -367,7 +367,7 @@ const ROUTES = {
   '/': 'index.html',
   '/controller': 'controller.html', '/foh': 'controller.html',
   '/display': 'display.html', '/layar': 'display.html',
-  '/hp': 'hp.html', '/remote': 'hp.html', '/backstage': 'backstage.html', '/kru': 'backstage.html', '/produksi': 'produksi.html',
+  '/hp': 'hp.html', '/remote': 'hp.html', '/backstage': 'backstage.html', '/kru': 'backstage.html', '/produksi': 'produksi.html', '/script': 'script.html', '/mc': 'mc.html',
   '/share': 'share.html', '/app-login-done': 'app-login-done.html',
 };
 const CORS = {
@@ -865,7 +865,7 @@ function setCloud(status, error) {
 function cloudLinks() {
   if (!cs.room) return null;
   const o = cs.origin || ONLINE, r = cs.room, k = cs.key;
-  return { hp: `${o}/hp#r=${r}&k=${k}`, display: `${o}/display#r=${r}`, backstage: `${o}/backstage#r=${r}`, share: `${o}/share#r=${r}`, controller: `${o}/controller#r=${r}&k=${k}` };
+  return { hp: `${o}/hp#r=${r}&k=${k}`, display: `${o}/display#r=${r}`, backstage: `${o}/backstage#r=${r}`, mc: `${o}/mc#r=${r}`, share: `${o}/share#r=${r}`, controller: `${o}/controller#r=${r}&k=${k}` };
 }
 function publicStatus() {
   if (cs.off) return 'off';

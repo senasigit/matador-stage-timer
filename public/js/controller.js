@@ -819,7 +819,7 @@
       $('connectNote').innerHTML = 'Versi online — perangkat cukup tersambung ke <b>internet</b> (Wi-Fi venue atau data seluler). ' +
         'Semua perangkat harus <b>login Google</b> dengan email kru. Link <b>Remote HP</b> &amp; <b>Controller</b> memuat kunci kontrol; link <b>Layar</b> hanya bisa melihat. ' +
         `Ruang: <b>${esc(ST.room.id)}</b>`;
-      [['Hp', ST.link('/hp', true)], ['Display', ST.link('/display', false)], ['Share', ST.link('/share', false)], ['Back', ST.link('/backstage', false)], ['Ctrl', ST.link('/controller', true)]].forEach(([k, url]) => {
+      [['Hp', ST.link('/hp', true)], ['Display', ST.link('/display', false)], ['Share', ST.link('/share', false)], ['Back', ST.link('/backstage', false)], ['Mc', ST.link('/mc', false)], ['Ctrl', ST.link('/controller', true)]].forEach(([k, url]) => {
         $('url' + k).textContent = url;
         try { $('qr' + k).innerHTML = QR.svg(url); } catch (e) { $('qr' + k).textContent = ''; }
       });
@@ -832,7 +832,7 @@
       $('ipPick').hidden = true;
       const st = cl.status === 'online' ? '' : ' <b style="color:var(--amber)">Saat ini aplikasi belum tersambung internet — link ini mulai jalan begitu internet ada.</b>';
       $('connectNote').innerHTML = 'Lewat internet — HP / laptop cukup punya <b>internet</b> (Wi-Fi mana saja atau data seluler), tidak harus satu Wi-Fi. Perangkat harus <b>login Google</b> dengan email kru.' + st;
-      [['Hp', cl.links.hp], ['Display', cl.links.display], ['Share', cl.links.share], ['Back', cl.links.backstage || cl.links.display.replace('/display', '/backstage')], ['Ctrl', cl.links.controller]].forEach(([k, url]) => {
+      [['Hp', cl.links.hp], ['Display', cl.links.display], ['Share', cl.links.share], ['Back', cl.links.backstage || cl.links.display.replace('/display', '/backstage')], ['Mc', cl.links.mc || cl.links.display.replace('/display', '/mc')], ['Ctrl', cl.links.controller]].forEach(([k, url]) => {
         $('url' + k).textContent = url;
         try { $('qr' + k).innerHTML = QR.svg(url); } catch (e) { $('qr' + k).textContent = ''; }
       });
@@ -851,7 +851,7 @@
     }
     const base = ST.baseUrl(info, local ? (selectedIp || info.ips[0]) : '');
     const kh = ST.localKey ? '#k=' + ST.localKey : '';
-    [['Hp', '/hp'], ['Display', '/display'], ['Share', '/share'], ['Back', '/backstage'], ['Ctrl', '/controller']].forEach(([k, p]) => {
+    [['Hp', '/hp'], ['Display', '/display'], ['Share', '/share'], ['Back', '/backstage'], ['Mc', '/mc'], ['Ctrl', '/controller']].forEach(([k, p]) => {
       const url = base + p + kh;
       $('url' + k).textContent = url;
       try { $('qr' + k).innerHTML = QR.svg(url); } catch (e) { $('qr' + k).textContent = ''; }

@@ -14,12 +14,12 @@
   .head img { width: 64px; height: 64px; }
   .head h1 { margin: 12px 0 4px; font-size: 30px; letter-spacing: .08em; }
   .head p { margin: 0; color: var(--muted); }
-  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .sec-h { margin: 26px 2px 12px; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
   .hcard.main { border-color: #2a4a7a; background: linear-gradient(180deg, #17243a, var(--panel)); }
   .hcard.soon { opacity: .55; pointer-events: none; }
   .hcard .tag { align-self: flex-start; margin-bottom: 10px; padding: 3px 8px; border-radius: 6px; background: var(--panel2); color: var(--muted); font-size: 11px; font-weight: bold; letter-spacing: .08em; }
-  .devs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .devs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
   .hcard { display: flex; flex-direction: column; padding: 22px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); text-decoration: none; transition: border-color .15s, transform .15s; }
   .hcard:hover { border-color: var(--blue); transform: translateY(-2px); }
   .hcard .ico { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; background: var(--panel2); margin-bottom: 14px; }
@@ -83,12 +83,12 @@
         <p>Untuk SM, MC &amp; kru di HP / tablet: timer berjalan, jadwal rencana vs perkiraan, telat / lebih cepat, PIC &amp; cue tiap segmen.</p>
         <span class="go">Buka backstage →</span>
       </a>
-      <div class="hcard soon">
-        <span class="tag">SEGERA</span>
+      <a class="hcard" id="aScript" href="/script">
         <span class="ico"><svg class="ic"><use href="#i-mic"/></svg></span>
         <h2>Script MC</h2>
-        <p>Naskah MC per segmen yang ikut rundown, bisa diedit lewat Claude di HP.</p>
-      </div>
+        <p>Naskah MC per segmen yang ikut rundown: ucapan MC, cue &gt;&gt; &lt;&lt;, aba-aba &gt;&gt;&gt;. Impor &amp; ekspor Word A5 (kartu MC), PDF, dan tampilan baca untuk MC.</p>
+        <span class="go">Buka script MC →</span>
+      </a>
     </div>
     <h2 class="sec-h">Perangkat</h2>
     <div class="devs">
@@ -99,6 +99,14 @@
         <div class="qr" id="qrDisplay"></div>
         <span class="url" id="urlDisplay"></span>
         <span class="go">Buka layar →</span>
+      </a>
+      <a class="hcard" id="aMc" href="/mc">
+        <span class="ico"><svg class="ic"><use href="#i-mic"/></svg></span>
+        <h2>Tampilan MC</h2>
+        <p>Naskah MC besar di tablet / HP, ikut segmen yang sedang jalan, dengan sisa waktu &amp; pesan FOH.</p>
+        <div class="qr" id="qrMc"></div>
+        <span class="url" id="urlMc"></span>
+        <span class="go">Buka tampilan MC →</span>
       </a>
       <a class="hcard" id="aHp" href="/hp">
         <span class="ico"><svg class="ic"><use href="#i-phone"/></svg></span>
@@ -133,7 +141,8 @@
         var base = ST.baseUrl(info), kh = ST.localKey ? '#k=' + ST.localKey : '';
         setQr('Display', base + '/display' + kh);
         setQr('Hp', base + '/hp' + kh);
-        ['Ctrl:/controller', 'Prod:/produksi', 'Back:/backstage', 'Display:/display', 'Hp:/hp'].forEach(function (x) { var k = x.split(':'); $('a' + k[0]).href = ST.link(k[1], true); });
+        setQr('Mc', base + '/mc' + kh);
+        ['Ctrl:/controller', 'Prod:/produksi', 'Back:/backstage', 'Script:/script', 'Mc:/mc', 'Display:/display', 'Hp:/hp'].forEach(function (x) { var k = x.split(':'); $('a' + k[0]).href = ST.link(k[1], true); });
         $('foot').innerHTML = 'Semua perangkat harus tersambung ke Wi-Fi / LAN yang sama · QLab (OSC/UDP): <b>' +
           (info.ips[0] || location.hostname) + '</b> port <b>' + info.oscPort + '</b>';
       });
@@ -163,7 +172,10 @@
       $('aHp').href = ST.link('/hp', true);
       $('aProd').href = ST.link('/produksi', true);
       $('aBack').href = ST.link('/backstage', false);
+      $('aScript').href = ST.link('/script', true);
+      $('aMc').href = ST.link('/mc', false);
       setQr('Display', ST.link('/display', false));
+      setQr('Mc', ST.link('/mc', false));
       setQr('Hp', ST.link('/hp', true));
       $('foot').innerHTML = 'Versi online · ruang <b>' + ST.room.id + '</b> · perangkat cukup tersambung ke internet · ' +
         '<a href="#" id="newRoom">Buat ruang baru</a>';

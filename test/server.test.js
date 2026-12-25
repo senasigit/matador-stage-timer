@@ -26,7 +26,7 @@ test.after(async () => {
 });
 
 test('halaman modul tersedia', async () => {
-  for (const p of ['/', '/controller', '/produksi', '/backstage', '/display', '/hp', '/share']) {
+  for (const p of ['/', '/controller', '/produksi', '/backstage', '/script', '/mc', '/display', '/hp', '/share']) {
     const r = await fetch(B + p);
     assert.equal(r.status, 200, p);
     assert.match(await r.text(), /<!DOCTYPE html>/i, p);

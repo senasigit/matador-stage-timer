@@ -17,6 +17,7 @@
     $('homeLink').href = ST.link('/', true);
     $('lnkTimer').href = ST.link('/controller', true);
     $('lnkBack').href = ST.link('/backstage', false);
+    $('lnkScript').href = ST.link('/script', true);
   });
   ST.onStatus(c => {
     const el = $('conn');

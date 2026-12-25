@@ -36,7 +36,7 @@
     var b = new Uint8Array(buf), files = {};
     var e = -1;
     for (var i = b.length - 22; i >= Math.max(0, b.length - 65558); i--) if (u32(b, i) === 0x06054b50) { e = i; break; }
-    if (e < 0) throw new Error('Bukan file .xlsx yang valid');
+    if (e < 0) throw new Error('Bukan file Office (.xlsx / .docx) yang valid');
     var n = u16(b, e + 10), off = u32(b, e + 16);
     for (var k = 0; k < n; k++) {
       if (u32(b, off) !== 0x02014b50) break;
@@ -86,7 +86,7 @@
     var files = unzip(buf);
     var get = function (p) { return files[p] ? inflate(files[p]) : Promise.resolve(''); };
     return Promise.all([get('xl/workbook.xml'), get('xl/_rels/workbook.xml.rels'), get('xl/sharedStrings.xml'), get('xl/styles.xml')]).then(function (r) {
-      if (!r[0]) throw new Error('Bukan file .xlsx yang valid');
+      if (!r[0]) throw new Error('Bukan file Office (.xlsx / .docx) yang valid');
       var wb = xml(r[0]), rels = {}, shared = [], fmts = [], custom = {};
       if (r[1]) all(xml(r[1]), 'Relationship').forEach(function (x) { rels[x.getAttribute('Id')] = x.getAttribute('Target'); });
       if (r[2]) all(xml(r[2]), 'si').forEach(function (si) {
@@ -166,7 +166,7 @@
     return t;
   })();
   function crc32(b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
-  function zip(entries) {
+  function zip(entries, type) {
     var enc = new TextEncoder(), parts = [], central = [], off = 0;
     function h16(v) { return [v & 255, (v >>> 8) & 255]; }
     function h32(v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; }
@@ -180,7 +180,7 @@
     });
     var csize = central.reduce(function (a, x) { return a + x.length; }, 0);
     var end = new Uint8Array([].concat(h32(0x06054b50), h16(0), h16(0), h16(entries.length), h16(entries.length), h32(csize), h32(off), h16(0)));
-    return new Blob(parts.concat(central, [end]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    return new Blob(parts.concat(central, [end]), { type: type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   }
   function x(s) {
     return String(s == null ? '' : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
@@ -228,5 +228,8 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
 
-  root.STSheet = { read: read, readXlsx: readXlsx, parseText: parseText, xlsx: xlsx, download: download };
+  /** Isi teks satu file di dalam zip (.docx/.xlsx), atau '' bila tidak ada. */
+  function zipText(buf, name) { var f = unzip(buf)[name]; return f ? inflate(f) : Promise.resolve(''); }
+
+  root.STSheet = { read: read, readXlsx: readXlsx, parseText: parseText, xlsx: xlsx, zip: zip, zipText: zipText, download: download };
 })(typeof self !== 'undefined' ? self : this);

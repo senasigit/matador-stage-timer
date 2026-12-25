@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d11">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Script MC · Tampilan MC</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/css/ui.css">
+<style>
+  :root { --fs: 30px; --paper: #0b0d11; --ink: #f4f5f7; --soft: #9aa3b2; --cue: #ff5a5a; --aba: #f7c35c; --mark: #59a8ff; }
+  body.light { --paper: #ffffff; --ink: #111; --soft: #5b6270; --cue: #d40000; --aba: #a85d00; --mark: #1d5fd6; background: #fff; }
+  body { padding-bottom: env(safe-area-inset-bottom); background: var(--paper); color: var(--ink); }
+  .top { position: sticky; top: 0; z-index: 10; padding: calc(8px + env(safe-area-inset-top)) 14px 10px; background: rgba(11, 13, 17, .97); border-bottom: 1px solid var(--line); color: var(--text); }
+  .row1 { display: flex; align-items: center; gap: 10px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); flex: none; }
+  .dot.on { background: var(--green); }
+  .segt { flex: 1; min-width: 0; }
+  .segt small { display: block; color: var(--muted); font-size: 12px; font-weight: bold; letter-spacing: .06em; }
+  .segt b { display: block; font-size: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .time { font-size: 40px; font-weight: bold; font-variant-numeric: tabular-nums; line-height: 1; }
+  .ph-yellow { color: var(--yellow); } .ph-red, .ph-over { color: var(--red); }
+  .bar { height: 4px; margin-top: 8px; border-radius: 4px; background: var(--panel2); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--green); transition: width .25s linear; }
+  .bar i.ph-yellow { background: var(--yellow); } .bar i.ph-red, .bar i.ph-over { background: var(--red); }
+  .msg { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #fff; color: #000; font-size: 22px; font-weight: bold; text-align: center; white-space: pre-line; }
+  .msg.c-yellow { background: var(--yellow); } .msg.c-green { background: var(--green); } .msg.c-red { background: var(--red); color: #fff; }
+  .msg.blink { animation: blink 1s steps(2) infinite; } @keyframes blink { 50% { opacity: .35; } }
+  .ctl { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .ctl .btn { height: 34px; padding: 0 10px; font-size: 13px; }
+  .ctl .live { margin-left: auto; }
+  .ctl .live.on { background: rgba(34, 197, 94, .18); border-color: var(--green); color: var(--green); }
+  .clock { color: var(--muted); font-size: 13px; font-weight: bold; font-variant-numeric: tabular-nums; }
+  main { max-width: 1100px; margin: 0 auto; padding: 18px 18px 60vh; font-size: var(--fs); line-height: 1.45; }
+  h2.sh { margin: 0 0 .6em; font-size: .62em; color: var(--soft); letter-spacing: .03em; }
+  .sl { margin: 0 0 .7em; text-align: left; }
+  .sl-mc .who { display: inline-block; margin-bottom: .15em; padding: .05em .45em; border-radius: .3em; background: rgba(89, 168, 255, .16); color: var(--mark); font-size: .55em; letter-spacing: .06em; }
+  .sl-mc .tx { font-weight: bold; }
+  .sl-cue { text-align: center; font-weight: bold; color: var(--cue); font-size: .8em; }
+  .sl-aba { font-weight: bold; color: var(--aba); font-size: .8em; }
+  .sl-note, .sl .nt { font-style: italic; color: var(--soft); font-weight: normal; }
+  .sl-note { font-size: .75em; }
+  .sl .cu { color: var(--cue); }
+  .sl .p1, .sl .p2 { color: var(--mark); }
+  .sl .p2 { padding: 0 .15em; }
+  .empty { color: var(--soft); font-size: .7em; }
+  .next { margin-top: 1.6em; padding-top: .8em; border-top: 2px dashed var(--line2); opacity: .55; }
+  .next .tag { display: inline-block; margin-bottom: .5em; font-size: .45em; font-weight: bold; letter-spacing: .12em; color: var(--soft); }
+  body.mirror main { transform: scaleX(-1); }
+  @media (max-width: 600px) { .time { font-size: 30px; } .segt b { font-size: 16px; } .ctl .opt { display: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="row1">
+    <i class="dot" id="dot"></i>
+    <div class="segt"><small id="pos">SCRIPT MC</small><b id="title">—</b></div>
+    <div class="time" id="time">--:--</div>
+  </div>
+  <div class="bar"><i id="bar"></i></div>
+  <div class="msg" id="msg" hidden></div>
+  <div class="ctl">
+    <button class="btn" id="prev" title="Naskah segmen sebelumnya">◀</button>
+    <button class="btn" id="next" title="Naskah segmen berikutnya">▶</button>
+    <button class="btn" id="fsDown" title="Perkecil huruf">A−</button>
+    <button class="btn" id="fsUp" title="Perbesar huruf">A+</button>
+    <button class="btn opt" id="theme" title="Latar terang / gelap">☀︎</button>
+    <button class="btn opt" id="mirror" title="Cermin (teleprompter kaca)">⇋</button>
+    <span class="clock" id="clock"></span>
+    <button class="btn live on" id="live" title="Ikuti segmen yang sedang jalan">● LIVE</button>
+  </div>
+</header>
+<main id="main"><p class="empty">Menghubungkan…</p></main>
+<script src="/js/core.js"></script>
+<script src="/js/engine.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/schedule.js"></script>
+<script src="/js/scriptfmt.js"></script>
+<script>
+(function () {
+  'use strict';
+  var C = window.STCore, SC = window.STSchedule, F = window.STScript;
+  var $ = function (id) { return document.getElementById(id); };
+  var S = null, follow = true, shown = null, bodyKey = '', last = {};
+  var fs = +localStorage.getItem('st_mc_fs') || 30;
+  function set(id, v) { if (last[id] !== v) { last[id] = v; $(id).textContent = v; } }
+  function applyPrefs() {
+    document.documentElement.style.setProperty('--fs', fs + 'px');
+    document.body.classList.toggle('light', localStorage.getItem('st_mc_theme') === 'light');
+    document.body.classList.toggle('mirror', localStorage.getItem('st_mc_mirror') === '1');
+  }
+  applyPrefs();
+
+  ST.from = 'HP';
+  ST.connect('other');
+  ST.onStatus(function (c) { $('dot').className = 'dot' + (c ? ' on' : ''); });
+  ST.on(function (s) {
+    S = s;
+    if (follow || !idx(shown)) shown = S.currentId;
+    renderBody();
+    tick();
+  });
+
+  function idx(id) { if (!S || !id) return 0; for (var i = 0; i < S.rundown.length; i++) if (S.rundown[i].id === id) return i + 1; return 0; }
+  function planned() {
+    var mins = SC.plannedMinutes(S.rundown, S.plan);
+    return S.rundown.map(function (t, i) {
+      var m = mins[i]; if (m == null) return null;
+      var end = t.mode === 'tod' && t.target ? SC.toMin(t.target) : m + t.duration / 60;
+      if (end != null && end < m) end += 1440;
+      return { start: SC.hm(m), end: end == null ? '' : SC.hm(end) };
+    });
+  }
+  function segHtml(t, i, pl) {
+    var body = F.scriptHtml(t.script || []);
+    return '<h2 class="sh">' + F.esc(F.heading(t, i + 1, pl[i])) + '</h2>' + (body || '<p class="empty">Belum ada naskah untuk segmen ini.</p>');
+  }
+  function renderBody() {
+    if (!S) return;
+    var i = idx(shown) - 1;
+    var t = S.rundown[i], n = S.rundown[i + 1];
+    var key = JSON.stringify([shown, t && t.title, t && t.script, n && n.id, n && n.title, n && n.script, follow, S.plan]);
+    if (key === bodyKey) return;
+    var changedSeg = !last.body || last.body !== shown;
+    bodyKey = key; last.body = shown;
+    if (!t) { $('main').innerHTML = '<p class="empty">Rundown masih kosong.</p>'; return; }
+    var pl = planned();
+    $('main').innerHTML = segHtml(t, i, pl) + (n ? '<div class="next"><span class="tag">BERIKUTNYA</span>' + segHtml(n, i + 1, pl) + '</div>' : '');
+    if (changedSeg) window.scrollTo(0, 0);
+  }
+
+  function tick() {
+    if (!S) return;
+    var now = ST.now(), tz = ST.tz(), d = S.display;
+    var v = C.computeView(S, now, tz), cur = v.timer;
+    set('clock', C.formatClock(now + C.clockOffset(S), tz, d.hour12, false));
+    var i = idx(shown), t = S.rundown[i - 1];
+    var isLive = shown === S.currentId;
+    set('pos', t ? 'SEGMEN ' + i + ' / ' + S.rundown.length + (isLive ? ' · SEDANG JALAN' : ' · PRATINJAU') : 'SCRIPT MC');
+    set('title', t ? t.title : 'Belum ada segmen');
+    // Waktu selalu dari segmen yang sedang jalan (bukan yang sedang dibaca)
+    set('time', cur ? v.text : '--:--');
+    $('time').className = 'time ph-' + v.phase;
+    $('bar').style.width = v.progress == null ? (v.live ? '100%' : '0') : (v.progress * 100).toFixed(1) + '%';
+    $('bar').className = 'ph-' + v.phase;
+    var m = S.message || {};
+    $('msg').hidden = !(m.visible && m.text);
+    if (m.visible) { set('msg', m.text); $('msg').className = 'msg c-' + (m.color || 'white') + (m.blink ? ' blink' : ''); }
+    $('live').classList.toggle('on', follow);
+  }
+  setInterval(tick, 250);
+
+  function browse(step) {
+    if (!S || !S.rundown.length) return;
+    var i = Math.min(S.rundown.length, Math.max(1, idx(shown) + step));
+    shown = S.rundown[i - 1].id;
+    follow = shown === S.currentId;
+    renderBody(); tick();
+  }
+  $('prev').onclick = function () { browse(-1); };
+  $('next').onclick = function () { browse(1); };
+  $('live').onclick = function () { follow = true; shown = S && S.currentId; renderBody(); tick(); };
+  $('fsUp').onclick = function () { fs = Math.min(72, fs + 3); localStorage.setItem('st_mc_fs', fs); applyPrefs(); };
+  $('fsDown').onclick = function () { fs = Math.max(16, fs - 3); localStorage.setItem('st_mc_fs', fs); applyPrefs(); };
+  $('theme').onclick = function () { localStorage.setItem('st_mc_theme', document.body.classList.contains('light') ? 'dark' : 'light'); applyPrefs(); };
+  $('mirror').onclick = function () { localStorage.setItem('st_mc_mirror', document.body.classList.contains('mirror') ? '0' : '1'); applyPrefs(); };
+
+  // Layar tablet / HP tetap menyala selama dipakai
+  var wake = null;
+  function keepAwake() {
+    if (wake || !navigator.wakeLock) return;
+    navigator.wakeLock.request('screen').then(function (l) { wake = l; l.addEventListener('release', function () { wake = null; }); }, function () {});
+  }
+  document.addEventListener('click', keepAwake);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') keepAwake(); });
+})();
+</script>
+</body>
+</html>

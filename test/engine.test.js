@@ -115,3 +115,30 @@ test('laporan: show baru setelah jeda > 6 jam memulai laporan baru', () => {
   assert.equal(S.report.items.length, 1);
   assert.equal(S.report.items[0].id, S.rundown[0].id);
 });
+
+test('script MC: per segmen, tetap bisa saat show terkunci, ikut library & tidak hilang saat segmen diubah', () => {
+  const { S, x } = setup();
+  const id = S.rundown[0].id;
+  x('lock', { on: true });
+  assert.equal(x('timer_update', { id, title: 'X' }).ok, false);
+  const r = x('script_set', { id, script: [{ k: 'mc', who: 'MC 1', text: 'SELAMAT MALAM//' }, { k: 'cue', text: 'BUMPER' }, { k: 'aneh', text: '' }, null] });
+  assert.ok(r.ok);
+  assert.deepEqual(S.rundown[0].script.map(l => [l.k, l.who, l.text]), [['mc', 'MC 1', 'SELAMAT MALAM//'], ['cue', '', 'BUMPER']]);
+  x('lock', { on: false });
+  x('timer_update', { id, title: 'Opening' });
+  assert.equal(S.rundown[0].script.length, 2);
+  x('show_save', { name: 'Show A' });
+  assert.equal(S.shows[0].rundown[0].script.length, 2);
+  x('script_set', { id, script: [] });
+  assert.equal('script' in S.rundown[0], false); // daftar kosong tidak disimpan (database online)
+  x('show_open', { id: S.shows[0].id });
+  assert.equal(S.rundown[0].script[0].text, 'SELAMAT MALAM//');
+  const big = Array.from({ length: 200 }, () => ({ text: 'A'.repeat(3000) }));
+  x('script_set', { id: S.rundown[1].id, script: big });
+  const sum = S.rundown[1].script.reduce((a, l) => a + l.text.length, 0);
+  assert.ok(sum <= 20000, 'batas karakter per segmen: ' + sum);
+  assert.equal(x('script_set', { id: 'nope', script: [] }).ok, false);
+  x('plan', { venue: 'Yogyakarta', date: 'Senin, 9 November 2026' });
+  assert.equal(S.plan.venue, 'Yogyakarta');
+  assert.equal(E.normalize(JSON.parse(JSON.stringify(S))).plan.date, 'Senin, 9 November 2026');
+});

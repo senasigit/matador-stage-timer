@@ -485,7 +485,7 @@ body.locked .row [data-row=edit], body.locked .row .mv { display: none; }
 .rexp:empty { display: none; }
 .rexp.late { color: #ff8a8a; }
 .rexp.early { color: #93c5fd; }
-dialog.conn-dlg { width: min(1180px, calc(100vw - 24px)); }
-.conn-dlg .connect-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-@media (max-width: 1100px) { .conn-dlg .connect-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+dialog.dlg.conn-dlg { width: min(1320px, calc(100vw - 24px)); }
+.conn-dlg .connect-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 1240px) { .conn-dlg .connect-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .conn-dlg .connect-grid { grid-template-columns: 1fr; } }

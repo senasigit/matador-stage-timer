@@ -128,6 +128,8 @@
     if (src.start !== undefined) t.start = hhmm(src.start);
     if (src.pic !== undefined) t.pic = str(src.pic, 80).trim();
     if (src.notes !== undefined) t.notes = str(src.notes, 1000).replace(/\r\n?/g, '\n').trim();
+    // Script MC per segmen (hanya ada bila berisi — database online tidak menyimpan daftar kosong)
+    if (src.script !== undefined) { var sc = cleanScript(src.script); if (sc.length) t.script = sc; else delete t.script; }
     if (inList(MODES, src.mode)) t.mode = src.mode;
     if (src.duration !== undefined) {
       var d = Core.parseDuration(src.duration, 's');
@@ -143,6 +145,27 @@
     return t;
   }
 
+  // ───────── Script MC: baris ucapan MC, cue teknis (>> … <<), aba-aba (>>>), catatan ─────────
+  var SCRIPT_KINDS = ['mc', 'cue', 'aba', 'note'];
+  var SHOWS_BYTES = 1000000;
+  var SCRIPT_MAX = 150, SCRIPT_CHARS = 20000; // per segmen — state dikirim ke semua layar, jaga tetap ringan
+  function cleanScript(list) {
+    var arr = toArray(list) || [], out = [], seen = {}, total = 0;
+    for (var i = 0; i < arr.length && out.length < SCRIPT_MAX && total < SCRIPT_CHARS; i++) {
+      var x = arr[i];
+      if (!x || typeof x !== 'object') continue;
+      var text = str(x.text, Math.min(3000, SCRIPT_CHARS - total)).replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+      var k = inList(SCRIPT_KINDS, x.k) ? x.k : 'mc';
+      var who = k === 'mc' ? str(x.who, 40).trim() : '';
+      if (!text.trim() && !who) continue;
+      var id = typeof x.id === 'string' && /^[\w-]{1,24}$/.test(x.id) && !seen[x.id] ? x.id : uid();
+      seen[id] = true;
+      total += text.length + who.length;
+      out.push({ id: id, k: k, who: who, text: text });
+    }
+    return out;
+  }
+
   /** Jam "H:MM" / "HH:MM(:SS)" → "HH:MM", selain itu ''. */
   function hhmm(v) {
     var m = /^\s*(\d{1,2})[:.](\d{2})/.exec(String(v == null ? '' : v));
@@ -150,13 +173,15 @@
   }
 
   // ───────── Rencana show: nama, jam mulai, batas akhir (hard time / curfew), kunci ─────────
-  function defaultPlan() { return { name: '', start: '', end: '', locked: false }; }
+  function defaultPlan() { return { name: '', start: '', end: '', locked: false, venue: '', date: '' }; }
   function cleanPlan(raw, base) {
     var P = assign(defaultPlan(), base || {});
     if (!raw || typeof raw !== 'object') return P;
     if (raw.name !== undefined) P.name = str(raw.name, 80).trim();
     if (raw.start !== undefined) P.start = hhmm(raw.start);
     if (raw.end !== undefined) P.end = hhmm(raw.end);
+    if (raw.venue !== undefined) P.venue = str(raw.venue, 80).trim();
+    if (raw.date !== undefined) P.date = str(raw.date, 60).trim();
     if (raw.locked !== undefined) P.locked = !!raw.locked;
     return P;
   }
@@ -679,7 +704,7 @@
     lock: function (S, p) { S.plan.locked = onOff(first(p.on, p.value), S.plan.locked); },
     plan: function (S, p) {
       var locked = S.plan.locked;
-      S.plan = cleanPlan({ name: p.name, start: p.start, end: p.end }, S.plan);
+      S.plan = cleanPlan({ name: p.name, start: p.start, end: p.end, venue: p.venue, date: p.date }, S.plan);
       S.plan.locked = locked;
     },
     // Kembalikan rundown (batalkan / pulihkan cadangan). p.timer hanya dipakai bila timer aktifnya sama.
@@ -701,6 +726,14 @@
       }
     },
     // Batalkan perubahan timer saja (tambah / kurangi waktu, pindah segmen, ulang) — tetap bisa saat show dikunci.
+    // Script MC satu segmen (seluruh baris). Tetap bisa saat show dikunci: naskah sering berubah saat show.
+    script_set: function (S, p) {
+      var i = indexOfId(S, p.id);
+      if (i < 0) throw new Error('Segmen tidak ditemukan');
+      var sc = cleanScript(p.script);
+      if (sc.length) S.rundown[i].script = sc; else delete S.rundown[i].script;
+      return { count: sc.length };
+    },
     restore_timer: function (S, p) {
       var cid = String(p.currentId || '');
       if (indexOfId(S, cid) < 0) throw new Error('Timer itu sudah tidak ada di rundown');
@@ -734,7 +767,11 @@
       }
       if (i < 0 && S.shows.length >= SHOWS_MAX) throw new Error('Library penuh (maks ' + SHOWS_MAX + ' show) — hapus show lama dulu');
       var sh = cleanShow({ id: i >= 0 ? S.shows[i].id : uid(), name: name, at: c.now, plan: assign({}, S.plan, { name: name }), rundown: S.rundown });
-      if (i >= 0) S.shows.splice(i, 1);
+      var rest = S.shows.filter(function (x, k) { return k !== i; });
+      if (JSON.stringify(rest).length + JSON.stringify(sh).length > SHOWS_BYTES) {
+        throw new Error('Library terlalu besar — hapus show lama dulu (naskah MC ikut tersimpan di library)');
+      }
+      S.shows = rest;
       S.shows.unshift(sh);
       if (!S.plan.name) S.plan.name = name;
       return { id: sh.id, updated: i >= 0 };
@@ -885,7 +922,7 @@
     EXTERNAL: EXTERNAL,
     setUid: function (fn) { uidFn = fn; },
     uid: uid, str: str, first: first, truthy: truthy, hasTarget: hasTarget, toArray: toArray,
-    cleanTimer: cleanTimer, hhmm: hhmm, segEl: segEl, LOCKED: LOCKED, applyDisplay: applyDisplay, defaultState: defaultState, normalize: normalize,
+    cleanTimer: cleanTimer, cleanScript: cleanScript, hhmm: hhmm, segEl: segEl, LOCKED: LOCKED, applyDisplay: applyDisplay, defaultState: defaultState, normalize: normalize,
     cur: cur, curIndex: curIndex,
     normalizeAction: normalizeAction, isExternal: isExternal, exec: exec
   };

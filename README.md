@@ -8,7 +8,7 @@ yang sama (satu ruang), jadi perubahan di satu modul langsung terlihat di modul 
 | **Stage Timer** | Controller FOH: rundown, timer, pesan, layar panggung, video, dokumen, QLab |
 | **Rundown & Produksi** | Menyusun rundown seperti spreadsheet, impor Excel / Google Sheets, library show, ekspor PDF/Excel, laporan show, cadangan |
 | **Backstage kru** | Jadwal hidup untuk kru (hanya lihat): segmen sekarang, berikutnya, PIC, catatan, perkiraan jam, telat / lebih cepat |
-| Script MC | *Segera* |
+| **Script MC** | Naskah MC per segmen (ucapan MC, cue `>> … <<`, aba-aba `>>>`), impor & ekspor Word A5 / PDF, tampilan baca untuk MC di tablet / HP |
 
 Ada tiga cara pakai:
 
@@ -27,6 +27,8 @@ dari tombol **Hubungkan HP** (link memuat kunci akses).
 | **Controller FOH** | `http://IP:3000/controller` | Operator: rundown, mulai/jeda, ubah waktu, pesan, dokumen |
 | **Rundown & Produksi** | `http://IP:3000/produksi` | Susun rundown, impor/ekspor, library, laporan, cadangan |
 | **Backstage kru** | `http://IP:3000/backstage` (atau `/kru`) | Jadwal hidup untuk kru, hanya lihat |
+| **Script MC** | `http://IP:3000/script` | Menulis / mengedit naskah MC per segmen |
+| **Tampilan MC** | `http://IP:3000/mc` | Naskah besar untuk MC di tablet / HP, hanya lihat |
 | **Layar Panggung** | `http://IP:3000/display` | TV / monitor panggung (confidence monitor) |
 | **Remote HP** | `http://IP:3000/hp` | Kirim pesan & kontrol dari HP |
 | Share layar | `http://IP:3000/share` | Laptop presentasi mengirim layarnya ke panggung |
@@ -96,6 +98,29 @@ timer tetap bersih. Semua perubahan langsung tersinkron ke controller, layar, HP
 - **Laporan** — rekap setelah show: jam mulai & selesai, rencana vs aktual per segmen, selisih total.
   Ekspor ke Excel atau PDF.
 - **Cadangan** — 30 versi terakhir disimpan otomatis di browser. Pulihkan dengan satu klik.
+
+### Script MC (modul terpisah)
+
+Naskah MC disimpan **di tiap segmen rundown**, jadi ikut tersinkron, ikut tersimpan di library show & cadangan,
+dan ikut pindah bila urutan segmen diubah. Format mengikuti gaya kartu MC:
+
+| Jenis baris | Contoh | Tampil |
+|---|---|---|
+| Ucapan MC | `MC 1 :` SELAMAT MALAM/ APA KABAR// | huruf kapital; `/` jeda pendek, `//` jeda panjang |
+| Cue teknis | `>> BUMPER KV <<` | merah, di tengah |
+| Aba-aba | `>>>MC ON STAGE` | tebal |
+| Catatan | `(NOTE : RESERVOIR DIBACA RESERVOAR)` | miring |
+
+- **Editor** (`/script`): pilih segmen di kiri (bisa *Ikuti live*), tambah baris, ⌘/Ctrl+Enter baris baru,
+  ⌘/Ctrl+Z batalkan. Tersimpan otomatis, **tetap bisa diedit saat show dikunci**. *Kartu MC* = pratinjau cetak.
+- **Impor naskah**: tempel dari Word / Google Docs / WhatsApp, atau pilih file `.docx` / `.txt`. Judul segmen bernomor
+  (`3. INDONESIA RAYA - (08.20-08.30 - DUR: 10')`) dipasangkan otomatis ke segmen rundown; judul yang belum ada
+  menjadi segmen baru. Daftar bernomor di dalam naskah (mis. daftar VIP) tidak dianggap segmen.
+- **Ekspor**: Word (`.docx`, A5 landscape, Times New Roman 12, satu segmen per halaman), PDF (cetak), atau salin
+  sebagai teks (untuk WhatsApp / Claude). Header naskah memakai **Info acara** (nama acara, tempat, tanggal).
+- **Tampilan MC** (`/mc`, QR di *Hubungkan HP* dan Beranda): naskah segmen yang sedang jalan dengan huruf besar,
+  sisa waktu, pesan FOH, dan naskah segmen berikutnya. Tombol ◀ ▶ untuk membaca segmen lain, **LIVE** untuk kembali,
+  A− / A+ ukuran huruf, latar terang / gelap, mode cermin untuk teleprompter. Layar tetap menyala.
 
 Fitur pengaman di controller:
 - **Kunci show** (ikon gembok): rundown & dokumen tidak bisa diubah / dihapus tidak sengaja saat show.
