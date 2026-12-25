@@ -52,6 +52,45 @@
   }));
   setTimeout(() => { if (!isOk) renderOffBar(); }, 5000);
 
+  // ───────── Aplikasi desktop: versi installer baru → tombol unduh langsung ─────────
+  const REPO_DL = 'https://github.com/senasigit/matador-stage-timer/';
+  function newerVer(a, b) {
+    const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+    for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }
+    return false;
+  }
+  async function cpuArch() {
+    if (window.stApp.arch) return window.stApp.arch === 'arm64' ? 'arm64' : 'x64';
+    try {
+      const h = await navigator.userAgentData.getHighEntropyValues(['architecture']);
+      return h.architecture === 'arm' ? 'arm64' : 'x64';
+    } catch (e) { return 'x64'; }
+  }
+  async function checkAppUpdate() {
+    if (!window.stApp || !window.stApp.info) return;
+    try {
+      const info = await window.stApp.info();
+      const online = (ST.app && ST.app.online) || 'https://matador-stage-timer.web.app';
+      const raw = await fetch(online + '/app/manifest.json', { cache: 'no-store' }).then(r => r.json());
+      const sh = (JSON.parse(raw.body) || {}).shell;
+      if (!sh || !sh.version || !newerVer(sh.version, info.version)) return;
+      if (sessionStorage.getItem('st_upd_later') === sh.version) return;
+      const key = (window.stApp.platform === 'darwin' ? 'mac' : 'win') + '-' + await cpuArch();
+      let url = (sh.assets && sh.assets[key]) || sh.url || '';
+      if (url.indexOf(REPO_DL) !== 0) url = REPO_DL + 'releases/latest';
+      const kind = key === 'mac-arm64' ? 'Mac Apple Silicon' : key === 'mac-x64' ? 'Mac Intel' : 'Windows';
+      $('updText').textContent = `Versi baru aplikasi Stage Timer ${sh.version} tersedia (sekarang ${info.version}).`;
+      $('updGo').textContent = 'Unduh ' + kind;
+      $('updGo').onclick = () => {
+        window.open(url, '_blank');
+        ST.toast('Installer diunduh di browser. Tutup Stage Timer, lalu pasang versi baru.');
+      };
+      $('updLater').onclick = () => { sessionStorage.setItem('st_upd_later', sh.version); $('updBar').hidden = true; };
+      $('updBar').hidden = false;
+    } catch (e) { /* offline / belum ada manifest */ }
+  }
+  ST.ready.then(() => { setTimeout(checkAppUpdate, 3000); setInterval(checkAppUpdate, 30 * 60 * 1000); });
+
   ST.on(s => {
     S = s;
     render();
@@ -110,11 +149,21 @@
     if (t.mode === 'up') return t.duration ? '↑ ' + fmt(t.duration) : '↑ 00:00';
     return fmt(t.duration);
   }
+  let rowsActive = null;
+  // Timer aktif selalu terlihat — hanya daftar timer yang di-scroll, bukan seluruh jendela
+  function keepActiveVisible(ol) {
+    const r = ol.querySelector('.row.active');
+    if (!r) return;
+    const top = r.offsetTop, bot = top + r.offsetHeight; // .rows = offsetParent (position: relative)
+    if (top < ol.scrollTop + 4) ol.scrollTop = Math.max(0, top - 6);
+    else if (bot > ol.scrollTop + ol.clientHeight - 4) ol.scrollTop = bot - ol.clientHeight + 6;
+  }
   function renderRows() {
     const key = JSON.stringify([S.rundown, S.currentId, S.timer.running]);
     if (key === rowsKey) return;
     rowsKey = key;
     const ol = $('rows');
+    const keepTop = ol.scrollTop; // isi ditulis ulang: jangan lompat ke atas
     if (!S.rundown.length) {
       ol.innerHTML = '<li class="empty">Belum ada timer.<br>Klik <b>Tambah timer</b> untuk membuat rundown.</li>';
     } else {
@@ -134,6 +183,8 @@
         </li>`;
       }).join('');
     }
+    ol.scrollTop = keepTop;
+    if (S.currentId !== rowsActive) { rowsActive = S.currentId; keepActiveVisible(ol); }
     const total = S.rundown.reduce((a, t) => a + (t.mode === 'tod' ? 0 : t.duration), 0);
     $('rundownFoot').innerHTML = `<span>${S.rundown.length} timer</span><span>Total durasi <b>${C.formatDur(total, total >= 3600)}</b></span>`;
   }

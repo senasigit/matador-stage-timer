@@ -60,7 +60,10 @@ body { min-height: 100vh; display: flex; flex-direction: column; }
 .msg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 12px 0; }
 
 /* Rundown */
-.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow: auto; }
+.rows { position: relative; list-style: none; margin: 0; padding: 0 4px 0 0; display: flex; flex-direction: column; gap: 6px; max-height: max(260px, 52vh); overflow-y: auto; overscroll-behavior: contain; }
+.rows .row { flex: none; }
+.rows::-webkit-scrollbar { width: 8px; }
+.rows::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 4px; }
 .row { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 9px 9px 9px 10px; border: 1px solid transparent; border-radius: 10px; background: var(--bg2); cursor: pointer; }
 .row:hover { border-color: var(--line2); }
 .row.active { background: #142238; border-color: var(--blue); }
@@ -183,7 +186,7 @@ body.dragging .drop { border-color: var(--blue); background: rgba(59, 130, 246, 
 /* Responsif */
 @media (max-width: 1180px) {
   .layout { grid-template-columns: 1fr; }
-  .rows { max-height: none; }
+  .rows { max-height: max(260px, 58vh); }
 }
 @media (max-width: 760px) {
   .topbar { flex-wrap: wrap; }
@@ -208,6 +211,9 @@ body.dragging .drop { border-color: var(--blue); background: rgba(59, 130, 246, 
 /* Offline */
 .offbar { position: sticky; top: 57px; z-index: 19; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 9px 16px; background: #5c1010; color: #ffd9d9; font-size: 14px; font-weight: bold; border-bottom: 1px solid #8a1c1c; }
 .offbar .ic { width: 18px; height: 18px; }
+.updbar { position: sticky; top: 57px; z-index: 20; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px 14px; padding: 8px 16px; background: #0f2a4d; color: #dbeafe; font-size: 14px; font-weight: bold; border-bottom: 1px solid #1d4ed8; }
+.updbar .ic { width: 18px; height: 18px; }
+.updbar .btn.ghost { color: #bcd3f5; }
 
 /* Dokumen: lirik, pemakaian memori */
 .ftype.txt { background: #10323a; color: #7fe0f0; }

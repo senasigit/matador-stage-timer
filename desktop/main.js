@@ -54,7 +54,7 @@ const updater = new Updater({
   onShell: sh => {
     if (shellUpdate && shellUpdate.version === sh.version) return;
     shellUpdate = sh;
-    notify('Versi aplikasi baru tersedia', `Stage Timer ${sh.version} — unduh dari menu Bantuan.`);
+    notify('Versi baru Stage Timer ' + sh.version, 'Klik untuk mengunduh installer-nya sekarang.', downloadShell);
     buildMenu();
   },
 });
@@ -374,7 +374,7 @@ function buildMenu() {
   });
   const help = [];
   if (pendingUpdate) help.push({ label: '⬆︎ Mulai ulang untuk update', click: restartForUpdate }, { type: 'separator' });
-  if (shellUpdate) help.push({ label: `Unduh aplikasi versi ${shellUpdate.version}…`, click: () => shell.openExternal(shellUpdate.url) }, { type: 'separator' });
+  if (shellUpdate) help.push({ label: `Unduh aplikasi versi ${shellUpdate.version}…`, click: downloadShell }, { type: 'separator' });
   help.push(
     { label: 'Cek update sekarang', click: () => checkUpdate(true) },
     { label: 'Buka versi online', click: () => shell.openExternal(ONLINE) },
@@ -393,9 +393,33 @@ function fmtBuild(b) {
   return d.toISOString().slice(0, 16).replace('T', ' ');
 }
 
-function notify(title, body) {
+let lastNotif = null; // simpan referensi supaya klik notifikasi tetap tertangkap
+function notify(title, body, onClick) {
   if (TEST) { log(`notif: ${title} — ${body}`); return; }
-  try { if (Notification.isSupported()) new Notification({ title, body, silent: true }).show(); } catch (e) { /* abaikan */ }
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, silent: !onClick });
+    if (onClick) n.on('click', onClick);
+    n.show();
+    lastNotif = n;
+  } catch (e) { /* abaikan */ }
+}
+
+/** Installer yang cocok untuk komputer ini (Mac Apple Silicon / Intel, Windows) — langsung diunduh di browser. */
+function shellDownloadUrl(sh) {
+  const key = (IS_MAC ? 'mac' : 'win') + '-' + (process.arch === 'arm64' ? 'arm64' : 'x64');
+  const u = (sh.assets && sh.assets[key]) || sh.url || '';
+  return /^https:\/\/github\.com\/senasigit\/matador-stage-timer\//.test(u) ? u : 'https://github.com/senasigit/matador-stage-timer/releases/latest';
+}
+function downloadShell() {
+  if (!shellUpdate) return;
+  shell.openExternal(shellDownloadUrl(shellUpdate));
+  dialog.showMessageBox(ctlWin, {
+    type: 'info', message: 'Installer Stage Timer ' + shellUpdate.version + ' sedang diunduh di browser',
+    detail: IS_MAC
+      ? 'Setelah selesai: tutup Stage Timer, buka file .dmg, seret Stage Timer ke Applications (ganti yang lama). Rundown & pengaturan tetap tersimpan.'
+      : 'Setelah selesai: tutup Stage Timer, jalankan file .exe. Rundown & pengaturan tetap tersimpan.',
+  });
 }
 
 async function checkUpdate(manual) {

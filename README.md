@@ -282,9 +282,11 @@ Installer ada di <https://github.com/senasigit/matador-stage-timer/releases/late
 - **Update**: setiap `firebase deploy`, aplikasi mengunduh tampilan & fitur terbaru di latar belakang
   (dicek tanda tangan & isinya), lalu memakainya saat aplikasi dibuka lagi atau lewat menu **Bantuan →
   Mulai ulang untuk update**. Tidak pernah memasang sendiri di tengah show. Jika ada perubahan di aplikasinya
-  sendiri (folder `desktop/`), menu Bantuan menawarkan unduhan installer baru.
-- Membuat installer: tab **Actions → Aplikasi desktop → Run workflow** di GitHub, atau push tag
-  `desktop-v1.0.1` untuk rilis. Lokal: `cd desktop && npm install && npm run dist:mac`.
+  sendiri (folder `desktop/`), aplikasi menampilkan **notifikasi + banner "Versi baru tersedia — Unduh"**
+  yang langsung mengunduh installer yang cocok (Mac Apple Silicon / Intel / Windows).
+- **Rilis installer baru**: `tools/release-desktop.sh 1.0.3` — menaikkan versi, membuat installer di GitHub
+  Actions, lalu `firebase deploy` supaya semua aplikasi terpasang mendapat notifikasi unduh.
+  Lokal: `cd desktop && npm install && npm run dist:mac`.
 - Di browser biasa (tanpa aplikasi), tombol *Buka layar* di Chrome / Edge juga membuka layar panggung
   langsung layar penuh di monitor kedua (izinkan *Pengelolaan jendela* saat diminta).
 

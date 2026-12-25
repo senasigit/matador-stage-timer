@@ -690,7 +690,7 @@ async function handleAppApi(req, res, q, sub) {
   const local = isLocalReq(req);
   if (sub === 'app/status') {
     return sendJson(res, 200, {
-      ok: true, app: APP, local, needLogin: needLogin(), loggedIn: loggedIn(),
+      ok: true, app: APP, local, online: ONLINE, needLogin: needLogin(), loggedIn: loggedIn(),
       email: local && secure.login ? secure.login.email : '', keyOk: keyOk(req, q), key: local ? secure.key : undefined,
     });
   }
