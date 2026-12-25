@@ -1182,7 +1182,7 @@
     cams.forEach(l => { if (l && !seen[l]) { seen[l] = 1; items.push({ type: 'device', label: l, name: l, meta: /capture|hdmi|cam link|elgato|uvc|usb video|av\.?io|magewell|blackmagic/i.test(l) ? 'Capture card HDMI' : 'Kamera' }); } });
     if (V.src && V.src.type === 'device' && V.src.label && !seen[V.src.label]) items.push({ type: 'device', label: V.src.label, name: V.src.label, meta: 'Tidak terdeteksi saat ini', off: true });
     items.push({ type: 'device', label: '', name: 'Kamera pertama (otomatis)', meta: 'Kamera / capture card apa pun di komputer layar' });
-    (S.shares || []).forEach(x => items.push({ type: 'share', id: x.id, name: x.name, meta: 'Share layar lewat jaringan', live: true }));
+    (S.shares || []).filter(x => x.kind !== 'out').forEach(x => items.push({ type: 'share', id: x.id, name: x.name, meta: 'Share layar lewat jaringan', live: true }));
     if (V.src && V.src.type === 'share' && !(S.shares || []).some(x => x.id === V.src.id)) items.push({ type: 'share', id: V.src.id, name: V.src.name || 'Laptop', meta: 'Share layar belum aktif', off: true });
     const html = items.map(it => {
       const k = srcKey({ type: it.type, label: it.label || '', id: it.id || '' });

@@ -593,7 +593,7 @@
     // Share layar yang aktif & kamera yang tersedia di komputer layar
     db.ref('rooms/' + R + '/shares').on('value', function (snap) {
       var v = snap.val() || {};
-      cloudShares = Object.keys(v).map(function (k) { return { id: k, name: String((v[k] && v[k].name) || 'Laptop') }; });
+      cloudShares = Object.keys(v).map(function (k) { return { id: k, name: String((v[k] && v[k].name) || 'Laptop'), kind: v[k] && v[k].kind === 'out' ? 'out' : '' }; });
       if (raw) emit(cloudState());
     });
     db.ref('rooms/' + R + '/dev').on('value', function (snap) {
@@ -931,21 +931,25 @@
           msg.t = window.firebase.database.ServerValue.TIMESTAMP;
           return db.ref('rooms/' + ST.room.id + '/sig/' + to).push(clean(msg));
         }
-        return fetch(ST.remoteBase + '/api/sig', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ to: to, msg: msg }) });
+        return fetch(ST.remoteBase + '/api/sig', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ to: to, msg: msg }) }).then(drain);
       });
     }
   };
   ST.remoteBase = '';
+  /** Baca isi jawaban supaya koneksi HTTP langsung dilepas (tidak menumpuk di browser). */
+  function drain(r) { return r.text().then(function () { return r; }, function () { return r; }); }
   /** Umumkan share layar dari perangkat ini. */
-  ST.publishShare = function (name, on) {
+  ST.publishShare = function (name, on, kind) {
     return ST.ready.then(function (mode) {
       if (mode === 'cloud') {
         var ref = db.ref('rooms/' + ST.room.id + '/shares/' + ST.sigId);
         if (!on) return ref.remove();
         ref.onDisconnect().remove();
-        return ref.set({ name: String(name || 'Laptop').slice(0, 60), at: window.firebase.database.ServerValue.TIMESTAMP });
+        var v = { name: String(name || 'Laptop').slice(0, 60), at: window.firebase.database.ServerValue.TIMESTAMP };
+        if (kind === 'out') v.kind = 'out';
+        return ref.set(v);
       }
-      return fetch(ST.remoteBase + '/api/share', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ sid: ST.sigId, name: name, on: !!on }) });
+      return fetch(ST.remoteBase + '/api/share', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ sid: ST.sigId, name: name, on: !!on, kind: kind || '' }) }).then(drain);
     });
   };
   /** Laporkan kamera / capture card yang terpasang di perangkat ini (nama saja). */
@@ -957,7 +961,7 @@
         ref.onDisconnect().remove();
         return ref.set({ cams: cams.slice(0, 20), at: window.firebase.database.ServerValue.TIMESTAMP }).catch(function () {});
       }
-      return fetch('/api/devices', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ sid: ST.sigId, cams: cams.slice(0, 20) }) }).catch(function () {});
+      return fetch('/api/devices', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, ST.pinHeader()), body: JSON.stringify({ sid: ST.sigId, cams: cams.slice(0, 20) }) }).then(drain).catch(function () {});
     });
   };
   ST.iceServers = function () {

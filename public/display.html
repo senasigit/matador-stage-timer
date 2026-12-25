@@ -465,6 +465,7 @@
       vidPc = null;
     }
     elVid.srcObject = null;
+    outStopAll();
   }
   function updateVideo() {
     var V = S.video || {};
@@ -536,9 +537,7 @@
         });
       });
     };
-    (preview ? camGranted() : Promise.resolve(true)).then(function (ok) {
-      if (tok !== vidTok) return;
-      if (!ok) { setVidMsg('Video kamera tampil di layar panggung'); return; }
+    var run = function () {
       go().catch(function (e) {
         if (tok !== vidTok) return;
         var n = e && e.name;
@@ -548,7 +547,23 @@
           : 'Tidak bisa membuka kamera: ' + ((e && e.message) || n));
         if (n !== 'NotAllowedError') retryVideo(tok, 3000);
       });
-    });
+    };
+    if (!preview) { run(); return; }
+    // Preview (controller / HP): pakai kamera di perangkat ini hanya bila kameranya memang terpasang di sini;
+    // selain itu ambil videonya dari layar panggung (diteruskan lewat jaringan / internet).
+    camGranted().then(function (ok) { return ok ? listCams() : []; }).then(function (cams) {
+      if (tok !== vidTok) return;
+      var here = (cams || []).some(function (c) { return c.label && (!src.label || c.label === src.label); });
+      if (here) run(); else startRelay(tok);
+    }, function () { if (tok === vidTok) startRelay(tok); });
+  }
+  var relayBad = {};
+  function startRelay(tok) {
+    var t = Date.now();
+    var outs = (S.shares || []).filter(function (x) { return x.kind === 'out' && x.id !== ST.sigId; });
+    var out = outs.filter(function (x) { return !(relayBad[x.id] > t); })[0] || outs[0];
+    if (!out) { setVidMsg('Video kamera tampil di layar panggung — menunggu layar panggung tersambung…'); retryVideo(tok, 3000); return; }
+    startShare({ id: out.id, name: 'layar panggung' }, tok, true);
   }
   function retryVideo(tok, ms) {
     clearTimeout(vidRetry);
@@ -561,13 +576,14 @@
       pc.addEventListener('icegatheringstatechange', function () { if (pc.iceGatheringState === 'complete') { clearTimeout(t); resolve(); } });
     });
   }
-  function startShare(src, tok) {
+  function startShare(src, tok, relay) {
     var live = (S.shares || []).some(function (x) { return x.id === src.id; });
     if (!live) { setVidMsg('Menunggu share layar dari "' + (src.name || 'laptop') + '"…'); retryVideo(tok, 2500); return; }
     if (!window.RTCPeerConnection) { setVidMsg('Browser ini tidak mendukung share layar'); return; }
     setVidMsg('Menyambung ke ' + (src.name || 'laptop') + '…');
     var pc = new RTCPeerConnection({ iceServers: ST.iceServers() });
     pc._to = src.id;
+    pc._relay = !!relay;
     vidPc = pc;
     pc.addTransceiver('video', { direction: 'recvonly' });
     pc.ontrack = function (e) {
@@ -575,12 +591,12 @@
       elVid.srcObject = (e.streams && e.streams[0]) || new MediaStream([e.track]);
       elVid.play().catch(function () {});
     };
-    var watchdog = setTimeout(function () { if (tok === vidTok && pc.connectionState !== 'connected') { setVidMsg('Laptop share belum menjawab — mencoba lagi…'); retryVideo(tok, 500); } }, 10000);
+    var watchdog = setTimeout(function () { if (tok === vidTok && pc.connectionState !== 'connected') { setVidMsg((relay ? 'Layar panggung' : 'Laptop share') + ' belum menjawab — mencoba lagi…'); if (relay) relayBad[src.id] = Date.now() + 15000; retryVideo(tok, 500); } }, 10000);
     pc.onconnectionstatechange = function () {
       if (tok !== vidTok) return;
       var st = pc.connectionState;
       if (st === 'connected') { clearTimeout(watchdog); setVidMsg(''); }
-      if (st === 'failed' || st === 'closed' || st === 'disconnected') { setVidMsg('Share layar terputus — menyambung ulang…'); retryVideo(tok, st === 'disconnected' ? 3000 : 1000); }
+      if (st === 'failed' || st === 'closed' || st === 'disconnected') { setVidMsg((relay ? 'Video dari layar panggung' : 'Share layar') + ' terputus — menyambung ulang…'); retryVideo(tok, st === 'disconnected' ? 3000 : 1000); }
     };
     pc.createOffer().then(function (o) { return pc.setLocalDescription(o); }).then(function () { return waitIce(pc, 2500); }).then(function () {
       if (tok !== vidTok) return;
@@ -592,10 +608,58 @@
     if (m.type === 'answer' && vidPc.signalingState === 'have-local-offer') {
       vidPc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(function () {});
     } else if (m.type === 'unavailable' || m.type === 'stopped') {
-      setVidMsg('Laptop belum membagikan layar — menunggu…');
+      if (vidPc._relay && m.type === 'unavailable') relayBad[m.from] = Date.now() + 15000;
+      setVidMsg(vidPc._relay ? 'Menunggu video dari layar panggung…' : 'Laptop belum membagikan layar — menunggu…');
       retryVideo(vidTok, 2500);
     }
   });
+
+  // ---------- Layar panggung → teruskan video kamera / HDMI ke preview (HP, controller di laptop lain) ----------
+  var outPeers = {};
+  function outStopAll() {
+    Object.keys(outPeers).forEach(function (k) {
+      try { outPeers[k].close(); } catch (e) { /* abaikan */ }
+      ST.sig.send(k, { type: 'stopped' }).catch(function () {});
+    });
+    outPeers = {};
+  }
+  if (!preview) {
+    ST.ready.then(function () {
+      // umumkan ulang setiap tersambung lagi (server / ruang online menghapusnya saat koneksi putus)
+      ST.onStatus(function (ok) { if (ok) ST.publishShare('Layar panggung', true, 'out'); });
+    });
+    window.addEventListener('pagehide', function () { ST.publishShare('Layar panggung', false); });
+    ST.sig.on(function (m) {
+      if (m.type === 'bye') { if (outPeers[m.from]) { try { outPeers[m.from].close(); } catch (e) { /* abaikan */ } delete outPeers[m.from]; } return; }
+      if (m.type !== 'offer') return;
+      var st = vidStream; // kamera / capture card yang sedang tampil
+      if (!st || !window.RTCPeerConnection) { ST.sig.send(m.from, { type: 'unavailable' }).catch(function () {}); return; }
+      if (outPeers[m.from]) { try { outPeers[m.from].close(); } catch (e) { /* abaikan */ } delete outPeers[m.from]; }
+      // batasi jumlah preview supaya komputer layar panggung tetap ringan
+      if (Object.keys(outPeers).length >= 8) { ST.sig.send(m.from, { type: 'unavailable' }).catch(function () {}); return; }
+      var pc = new RTCPeerConnection({ iceServers: ST.iceServers() });
+      outPeers[m.from] = pc;
+      st.getVideoTracks().forEach(function (t) {
+        var sender = pc.addTrack(t, st);
+        pc.addEventListener('connectionstatechange', function () {
+          if (pc.connectionState !== 'connected' || !sender.getParameters) return;
+          var p = sender.getParameters();
+          if (!p.encodings || !p.encodings.length) p.encodings = [{}];
+          p.encodings[0].maxBitrate = 2500000; // cukup tajam untuk preview, ringan untuk data seluler
+          sender.setParameters(p).catch(function () {});
+        });
+      });
+      pc.onconnectionstatechange = function () {
+        if ((pc.connectionState === 'failed' || pc.connectionState === 'closed') && outPeers[m.from] === pc) delete outPeers[m.from];
+      };
+      pc.setRemoteDescription({ type: 'offer', sdp: m.sdp })
+        .then(function () { return pc.createAnswer(); })
+        .then(function (a) { return pc.setLocalDescription(a); })
+        .then(function () { return waitIce(pc, 2500); })
+        .then(function () { return ST.sig.send(m.from, { type: 'answer', sdp: pc.localDescription.sdp }); })
+        .catch(function (e) { if (window.console) console.error(e); });
+    });
+  }
   // Laporkan kamera yang sudah diizinkan (supaya controller bisa memilihnya)
   if (!preview) ST.ready.then(function () { camGranted().then(function (g) { if (g) listCams(); }); });
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {

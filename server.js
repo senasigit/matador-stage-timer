@@ -213,8 +213,9 @@ function publicState() {
     },
     sync: { linkSet: !!state.sync.link, room: linkRoom(state.sync.link), busy: onlineBusy },
     video: state.video,
-    shares: [...shares.values()].map(x => ({ id: x.sid, name: x.name }))
-      .concat(Object.entries(cloud.shares).filter(([id]) => !shares.has(id)).map(([id, name]) => ({ id, name, online: true }))),
+    // kind 'out' = layar panggung yang meneruskan video kamera ke preview (HP / controller lain)
+    shares: [...shares.values()].map(x => ({ id: x.sid, name: x.name, kind: x.kind || '' }))
+      .concat(Object.entries(cloud.shares).filter(([id]) => !shares.has(id)).map(([id, x]) => ({ id, name: x.name, kind: x.kind, online: true }))),
     devices: [...new Set([...devices.values()].flat().concat(cloud.devices))],
     cloudSync: cloudPublic(),
     access: { key: secure.key },
@@ -585,7 +586,7 @@ async function handleApi(req, res, u, pathname) {
     }
     if (!/^[a-z0-9]{6,32}$/.test(sid)) return sendJson(res, 400, { ok: false, error: 'sid tidak valid' });
     if (sub === 'share') {
-      if (body.on) shares.set(sid, { sid, name: str(body.name || 'Laptop', 60) });
+      if (body.on) shares.set(sid, { sid, name: str(body.name || 'Laptop', 60), kind: body.kind === 'out' ? 'out' : '' });
       else shares.delete(sid);
     } else {
       devices.set(sid, (Array.isArray(body.cams) ? body.cams : []).slice(0, 20).map(c => str(c, 120)).filter(Boolean));
@@ -1215,7 +1216,7 @@ async function pushMeta(force) {
   const R = cs.room, c = clientCounts(true), want = {};
   for (const role of ['display', 'controller', 'remote']) for (let i = 0; i < Math.min(c[role], 20); i++) want[`${cs.sid}-${role[0]}${i}`] = role;
   const sh = {};
-  for (const [sid, x] of shares) sh[sid] = { name: x.name };
+  for (const [sid, x] of shares) sh[sid] = x.kind ? { name: x.name, kind: x.kind } : { name: x.name };
   const cams = [...new Set([...devices.values()].flat())].slice(0, 20);
   const key = stable([want, sh, cams]);
   if (!force && key === cloud.metaKey) return;
@@ -1224,7 +1225,7 @@ async function pushMeta(force) {
   for (const pid of new Set([...cloud.pubPids, ...cs.pids])) if (!want[pid]) upd[`rooms/${R}/p/${pid}`] = null;
   for (const pid in want) if (!cloud.pubPids.has(pid)) upd[`rooms/${R}/p/${pid}`] = want[pid];
   for (const sid of cloud.pubShares) if (!sh[sid]) upd[`rooms/${R}/shares/${sid}`] = null;
-  for (const sid in sh) upd[`rooms/${R}/shares/${sid}`] = { name: sh[sid].name, at: { '.sv': 'timestamp' } };
+  for (const sid in sh) upd[`rooms/${R}/shares/${sid}`] = Object.assign({}, sh[sid], { at: { '.sv': 'timestamp' } });
   if (Object.keys(upd).length) await rtdb(cloud.db, 'PATCH', '', upd);
   cloud.pubPids = new Set(Object.keys(want));
   cloud.pubShares = new Set(Object.keys(sh));
@@ -1354,7 +1355,7 @@ async function cloudRun(gen) {
       });
       side('shares', v => {
         const o = {};
-        for (const k in v) if (/^[a-z0-9]{6,32}$/.test(k) && !shares.has(k)) o[k] = str((v[k] && v[k].name) || 'Laptop', 60);
+        for (const k in v) if (/^[a-z0-9]{6,32}$/.test(k) && !shares.has(k)) o[k] = { name: str((v[k] && v[k].name) || 'Laptop', 60), kind: v[k] && v[k].kind === 'out' ? 'out' : '' };
         cloud.shares = o; broadcast();
       });
       side('dev', v => {
@@ -1483,17 +1484,27 @@ async function cloudCreate(manual) {
   if (!secure.login) throw new Error('Masuk dengan akun Google kru dulu');
   const db = await onlineDb(ONLINE);
   if (!(await idToken())) throw new Error('Masuk dengan akun Google kru dulu');
+  // Akun ini sudah punya ruang aktif (dibuka di web / aplikasi lain) → gabung ke sana, jangan bikin ruang sendiri.
+  const uid = tokenUid();
+  const mine = uid ? await rtdb(db, 'GET', `me/${uid}`).catch(() => null) : null;
+  const okPtr = mine && typeof mine === 'object' && /^[a-z0-9]{8,32}$/.test(mine.room || '') && /^[a-z0-9]{16,64}$/.test(mine.key || '');
+  if (!manual && okPtr && (await rtdb(db, 'GET', `rooms/${mine.room}/s`, undefined, 'shallow=true').catch(() => null))) {
+    try { // cadangan isi lokal sebelum diganti isi ruang online
+      fs.writeFileSync(path.join(DATA_DIR, `cadangan-sebelum-gabung-${Date.now()}.json`), JSON.stringify(state));
+    } catch (e) { /* abaikan */ }
+    console.log(`[online] bergabung ke ruang aktif akun: ${mine.room}`);
+    await cloudUse({ origin: ONLINE, room: mine.room, key: mine.key }, 'online', { linkedAt: +mine.at || now() });
+    return mine.room;
+  }
   const room = randomKey(12), key = randomKey(24);
   await rtdb(db, 'PATCH', '', {
     [`keys/${room}`]: key,
     [`proof/${room}`]: { k: key, t: { '.sv': 'timestamp' } },
     [`rooms/${room}/s/display`]: dbShape(state.display),
   });
-  // Belum ada ruang aktif di akun ini (atau dibuat manual) → ruang ini jadi ruang aktif, web ikut membukanya.
-  const uid = tokenUid();
-  const mine = uid ? await rtdb(db, 'GET', `me/${uid}`).catch(() => null) : null;
+  // Dibuat manual, atau ruang aktif akun belum ada / sudah dihapus → ruang ini jadi ruang aktif, web ikut membukanya.
   await cloudUse({ origin: ONLINE, room, key }, 'local');
-  if (manual || !mine) await claimMyRoom(db);
+  await claimMyRoom(db);
   console.log(`[online] ruang online baru dibuat: ${room}`);
   return room;
 }

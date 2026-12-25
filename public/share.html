@@ -132,6 +132,8 @@
     stat();
   }
   $('stop').addEventListener('click', stop);
+  // Koneksi sempat putus → server / ruang online menghapus share: umumkan lagi.
+  ST.onStatus(function (ok) { if (ok && sharing) ST.publishShare(shareName(), true); });
   window.addEventListener('pagehide', function () { if (sharing) ST.publishShare(shareName(), false); });
 
   function waitIce(pc, ms) {

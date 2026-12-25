@@ -95,6 +95,10 @@ Kartu **Output & sumber video** di controller (juga tombol *Timer / Video / Vide
   Di jaringan lokal, browser hanya mengizinkan share dari https / aplikasi: pakai versi online, atau pasang
   aplikasi di laptop presentasi → menu **Bagikan layar → Bagikan layar laptop ini**, lalu tempel link tadi.
 - QLab / API: `/video/layout timer|source|mix`.
+- **Preview output di HP**: Remote HP menampilkan output panggung yang sama persis (timer, pesan, dokumen / lirik,
+  logo, video kamera / HDMI / share layar). Ketuk preview untuk layar penuh, ketuk lagi untuk kembali.
+  Video kamera / capture card diteruskan dari komputer **layar panggung** (harus terbuka), lewat Wi-Fi venue
+  maupun lewat internet. Maks. 8 preview video sekaligus per layar panggung.
 
 ## 4. Dokumen, presentasi & lirik (PDF, PowerPoint, Word, Excel, gambar, .txt)
 
@@ -292,7 +296,9 @@ Installer ada di <https://github.com/senasigit/matador-stage-timer/releases/late
     online lain* (tempel link Controller dari versi web, pilih memakai isi ruang online atau isi aplikasi).
   - **Satu ruang untuk aplikasi & web**: tiap akun Google punya satu *ruang aktif*. Membuka versi web tanpa link
     otomatis masuk ke ruang itu; membuka link ruang lain / membuat ruang baru di controller web membuat aplikasi
-    (login dengan akun yang sama) ikut pindah, memakai isi ruang web.
+    (login dengan akun yang sama) ikut pindah, memakai isi ruang web. Aplikasi yang baru dipasang langsung
+    bergabung ke ruang aktif akun (isi lokal sebelumnya disimpan sebagai `cadangan-sebelum-gabung-….json`
+    di folder data).
   - Jam aplikasi diselaraskan dengan jam server online, jadi hitungan mundur di web / HP sama persis.
 - **Update**: setiap `firebase deploy`, aplikasi mengunduh tampilan & fitur terbaru di latar belakang
   (dicek tanda tangan & isinya), lalu memakainya saat aplikasi dibuka lagi atau lewat menu **Bantuan →

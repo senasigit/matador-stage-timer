@@ -23,6 +23,14 @@
   .m-bar i { display: block; height: 100%; width: 0; background: var(--green); }
   .m-bar i.ph-yellow { background: var(--yellow); } .m-bar i.ph-red, .m-bar i.ph-over { background: var(--red); }
   .m-next { margin-top: 8px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Preview output panggung (layar 1920×1080 diperkecil) — sama persis dengan yang tampil di panggung */
+  .m-pv { position: relative; margin-top: 10px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; border: 1px solid var(--line2); cursor: zoom-in; }
+  .m-pv iframe { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; border: 0; transform-origin: 0 0; pointer-events: none; }
+  .m-pv .tag { position: absolute; left: 8px; bottom: 8px; padding: 3px 7px; border-radius: 5px; background: rgba(0, 0, 0, .65); color: #fff; font-size: 10px; font-weight: bold; letter-spacing: .12em; }
+  .m-pv.big { position: fixed; inset: 0; z-index: 100; margin: 0; aspect-ratio: auto; border: 0; border-radius: 0; cursor: zoom-out; }
+  .m-pv.big .tag { display: none; }
+  .m-big-note { display: none; position: fixed; z-index: 101; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom)); text-align: center; color: rgba(255,255,255,.55); font-size: 12px; pointer-events: none; }
+  .m-pv.big + .m-big-note { display: block; }
   .card { margin-bottom: 12px; }
   #msgText { min-height: 84px; font-size: 20px; font-weight: bold; }
   .m-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; }
@@ -67,9 +75,8 @@
 
   <section class="m-live">
     <div class="m-head"><span id="mState">—</span><span id="mClock"></span></div>
-    <div class="m-title" id="mTitle">—</div>
-    <div class="m-time" id="mTime">--:--</div>
-    <div class="m-bar"><i id="mBar"></i></div>
+    <div class="m-pv" id="mPv" title="Ketuk untuk layar penuh"><iframe src="about:blank" title="Output layar panggung" tabindex="-1"></iframe><span class="tag">OUTPUT PANGGUNG</span></div>
+    <div class="m-big-note">Ketuk untuk kembali</div>
     <div class="m-next" id="mNext"></div>
   </section>
 
@@ -151,6 +158,20 @@
   ST.from = 'HP';
   ST.connect('remote');
 
+  // Preview output: layar panggung yang sama (timer, pesan, dokumen / lirik, logo, video kamera & share layar)
+  var pv = $('mPv'), ifr = pv.querySelector('iframe');
+  function scalePv() {
+    var big = pv.classList.contains('big');
+    var sc = big ? Math.min(window.innerWidth / 1920, window.innerHeight / 1080) : pv.clientWidth / 1920;
+    var x = big ? (window.innerWidth - 1920 * sc) / 2 : 0, y = big ? (window.innerHeight - 1080 * sc) / 2 : 0;
+    ifr.style.transform = 'translate(' + x + 'px, ' + y + 'px) scale(' + sc + ')';
+  }
+  window.addEventListener('resize', scalePv);
+  if (window.ResizeObserver) new ResizeObserver(scalePv).observe(pv);
+  scalePv();
+  pv.addEventListener('click', function () { pv.classList.toggle('big'); scalePv(); });
+  ST.ready.then(function () { ifr.src = ST.link('/display', false, '?preview=1'); });
+
   ST.onStatus(function (ok) {
     $('conn').querySelector('.dot').className = 'dot' + (ok ? ' ok' : '');
     $('conn').querySelector('span').textContent = ok ? 'Terhubung' : 'Terputus…';
@@ -204,12 +225,6 @@
     var now = ST.now(), tz = ST.tz();
     var v = C.computeView(S, now, tz);
     $('mClock').textContent = C.formatClock(C.wallNow(S, now), tz, S.display.hour12, true) + ' ' + C.tzLabel(tz);
-    $('mTitle').textContent = v.timer ? v.timer.title : 'Belum ada timer';
-    var t = $('mTime');
-    if (t.textContent !== v.text) t.textContent = v.text;
-    t.className = 'm-time ph-' + v.phase;
-    $('mBar').style.width = v.progress == null ? '0' : (v.progress * 100).toFixed(1) + '%';
-    $('mBar').className = 'ph-' + v.phase;
     $('mNext').textContent = v.next ? 'Berikutnya: ' + v.next.title : '';
     var st = !v.timer ? '—' : v.live ? 'LIVE' : v.phase === 'over' && (v.running || v.elapsed > 0) ? 'LEWAT WAKTU' : v.running ? 'BERJALAN' : v.elapsed > 0 ? 'JEDA' : 'SIAP';
     $('mState').textContent = v.timer ? st + ' · ' + (v.index + 1) + '/' + v.count : st;
