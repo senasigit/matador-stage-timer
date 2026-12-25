@@ -1,10 +1,10 @@
 /* Stage Timer — komponen UI bersama (Controller, Remote HP, Beranda). Font: Arial. */
 :root {
   --bg: #0b0d11; --bg2: #11141a; --panel: #161a21; --panel2: #1d222b; --hover: #252b36;
-  --line: #262c36; --line2: #343c4a;
+  --line: #222833; --line2: #313948;
   --text: #eef1f5; --muted: #8c96a5; --dim: #5d6676;
   --blue: #3b82f6; --green: #22c55e; --green-d: #16a34a; --amber: #f5a524; --red: #ef4444; --yellow: #ffc400;
-  --r: 14px; --r-sm: 9px;
+  --r: 16px; --r-sm: 10px;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -40,8 +40,8 @@ a { color: inherit; }
 .btn.on.red { background: var(--red); border-color: var(--red); color: #fff; }
 
 /* Kartu */
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; min-width: 0; }
-.card > h2 { margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); min-height: 34px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; min-width: 0; }
+.card > h2 { margin: 0 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 15px; letter-spacing: 0; color: var(--text); min-height: 34px; }
 .card > h2 .h-actions { display: flex; gap: 6px; text-transform: none; letter-spacing: 0; }
 
 /* Input */

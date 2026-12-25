@@ -236,7 +236,6 @@
       media: { docId: null, page: 1, visible: false, pip: true },
       logos: { event: null, team: null },
       video: defaultVideo(),
-      bridge: { enabled: false, roomId: '', apiKey: '', messageId: '' },
       sync: { link: '' }
     };
   }
@@ -323,12 +322,6 @@
     }
     if (raw.sync) s.sync.link = str(raw.sync.link, 400);
     if (raw.video) s.video = cleanVideo(raw.video);
-    if (raw.bridge) {
-      s.bridge.enabled = !!raw.bridge.enabled;
-      s.bridge.roomId = str(raw.bridge.roomId, 40);
-      s.bridge.apiKey = str(raw.bridge.apiKey, 200);
-      s.bridge.messageId = str(raw.bridge.messageId, 40);
-    }
     return s;
   }
 

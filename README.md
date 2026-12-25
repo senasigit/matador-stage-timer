@@ -3,8 +3,8 @@
 Timer panggung berbasis web untuk **time keeper & show director** di FOH. Ada tiga cara pakai:
 
 - **Aplikasi Mac / Windows** (disarankan untuk show): layar panggung otomatis layar penuh di monitor kedua,
-  jalan tanpa internet, ikut ter-update sendiri. Lihat [bagian 10](#10-aplikasi-mac--windows).
-- **Versi online**: <https://matador-stage-timer.web.app>. Tanpa instalasi, perangkat cukup terhubung ke internet. Lihat [bagian 9](#9-versi-online-firebase).
+  jalan tanpa internet, ikut ter-update sendiri. Lihat [bagian 9](#9-aplikasi-mac--windows).
+- **Versi online**: <https://matador-stage-timer.web.app>. Tanpa instalasi, perangkat cukup terhubung ke internet. Lihat [bagian 8](#8-versi-online-firebase).
 - **Server lokal** (di bawah): jalan **tanpa internet** (cukup Wi‑Fi/LAN venue), dengan QLab lewat OSC dan konversi Office.
 
 **Wajib login Google.** Versi online dan aplikasi hanya bisa dipakai oleh email yang terdaftar sebagai kru
@@ -46,11 +46,15 @@ Untuk show, pakai kabel LAN / router sendiri bila memungkinkan dan beri IP tetap
 - **Berikutnya** saat timer sedang jalan → timer berikutnya langsung mulai (alur show tidak putus).
 - Panel kanan atas menunjukkan **perkiraan jam selesai segmen** dan **akhir show**.
 - **Pesan ke panggung**: ketik lalu Enter, atau klik pesan cepat. Warna & kedip bisa dipilih.
-- **Layar panggung**: mode **Malam / Siang / Otomatis** (siang 06:00–18:00), **kecerahan**, Flash, Blackout, ON AIR, Jam besar.
+- **Panel Layar · Video · Dokumen** (kanan bawah): satu panel bertab supaya seluruh controller muat di satu layar laptop
+  tanpa scroll. Titik merah di tab = sedang tampil di panggung (blackout / on air, video, dokumen).
+- **Tab Layar**: mode **Malam / Siang / Otomatis** (siang 06:00–18:00), **kecerahan**, Flash, Blackout, ON AIR, Jam besar.
 - **Jam** mengikuti waktu nyata zona lokasi (WIB / WITA / WIT / luar negeri) — atur di ⚙ Pengaturan.
   Semua layar disinkronkan ke jam server, jadi detiknya sama persis.
 
 ### Pintasan keyboard (controller)
+
+Daftar lengkap juga ada di tombol ⌨ di header controller.
 
 | Tombol | Fungsi | Tombol | Fungsi |
 |---|---|---|---|
@@ -69,7 +73,7 @@ dan muncul tanda **OFFLINE** kecil; layar menyambung ulang sendiri.
 
 ### Gaya tampilan
 
-Di controller: **Layar panggung → Gaya tampilan**. Semua perubahan langsung terlihat di preview dan di layar.
+Di controller: panel **Layar → Gaya**. Semua perubahan langsung terlihat di preview dan di layar.
 
 - **Angka timer**: warna, ukuran (30–100%), tebal/normal, warna kuning & merah sendiri.
 - **Waktu habis**: tulisan besar **TIMES UP!** saat waktu habis (bisa diganti, mis. *WAKTU HABIS*, maks. 40 huruf,
@@ -85,7 +89,7 @@ Di controller: **Layar panggung → Gaya tampilan**. Semua perubahan langsung te
 
 ### Video: kamera, capture card HDMI & share layar laptop
 
-Kartu **Output & sumber video** di controller (juga tombol *Timer / Video / Video + timer* di HP):
+Tab **Video** di panel kanan bawah controller (juga tombol *Timer / Video / Video + timer* di HP):
 
 - **Timer**: tampilan timer biasa. **Sumber video**: layar panggung menampilkan video penuh.
   **Video + timer**: video penuh dengan timer kecil di atasnya. Letak (9 posisi), ukuran, kotak latar,
@@ -106,7 +110,7 @@ Kartu **Output & sumber video** di controller (juga tombol *Timer / Video / Vide
 
 ## 4. Dokumen, presentasi & lirik (PDF, PowerPoint, Word, Excel, gambar, .txt)
 
-Upload dari controller mana pun (tombol *Upload* atau tarik file ke halaman), lalu **Tampilkan**.
+Upload dari controller mana pun (tab **Dokumen** → tombol *Upload*, atau tarik file ke halaman), lalu **Tampilkan**.
 Slide/halaman bisa dipindah dari:
 - laptop controller lain (buka `/controller` di laptop operator dokumen),
 - **clicker presentasi** yang terhubung ke laptop controller (PageUp/PageDown),
@@ -167,14 +171,7 @@ Status langsung (JSON) untuk aplikasi lain: `GET /api/status`.
 Tabel yang sama (dengan IP Anda, bisa diklik untuk menyalin) ada di ⚙ **Pengaturan → QLab & API**.
 Bitfocus Companion / Stream Deck: pakai modul *Generic HTTP* dengan URL di atas.
 
-## 6. Integrasi stagetimer.io
-
-⚙ Pengaturan → **stagetimer.io**: isi *Room ID* dan *API key* (dari room stagetimer.io → API).
-Setiap mulai/jeda/ulang/pindah timer, tambah waktu, pesan, flash dan blackout ikut diteruskan ke room tersebut —
-berguna untuk layar cadangan atau remote lewat internet. Buat rundown dengan urutan yang sama di sana.
-Butuh internet; jika gagal, statusnya tampil di dialog dan show lokal tetap jalan.
-
-## 7. Keamanan & pengaturan lanjutan
+## 6. Keamanan & pengaturan lanjutan
 
 Jalankan dengan variabel lingkungan bila perlu:
 
@@ -191,13 +188,13 @@ PORT=8080 OSC_PORT=9000 node server.js
 - Rundown, pesan cepat, pengaturan, dan dokumen tersimpan di folder `data/`
   (timer yang sedang jalan tetap jalan walau server di-restart).
 
-## 8. Akses dari luar jaringan (opsional)
+## 7. Akses dari luar jaringan (opsional)
 
 Server lokal dirancang untuk jaringan lokal venue (paling stabil untuk show).
-Jika perlu dibuka dari luar, pakai **versi online** (bagian 9), VPN seperti Tailscale, atau integrasi stagetimer.io di atas.
+Jika perlu dibuka dari luar, pakai **versi online** (bagian 8) atau VPN seperti Tailscale.
 Jangan membuka port server langsung ke internet tanpa PIN.
 
-## 9. Versi online (Firebase)
+## 8. Versi online (Firebase)
 
 Buka <https://matador-stage-timer.web.app>, lalu klik **Buat ruang show**. Controller langsung terbuka.
 Satu show = satu **ruang**. Di controller, tombol **Hubungkan HP** memberi tiga link + QR:
@@ -225,7 +222,7 @@ bisa mengirim HTTP POST yang sama.
 - Perlu internet di semua perangkat, termasuk Mac QLab.
 - QLab tidak bisa memakai OSC langsung, hanya Script Cue, dan controller harus terbuka.
 - Dokumen: PDF & gambar maks 25 MB per file. Word / Excel / PowerPoint perlu disimpan sebagai PDF dulu.
-- Integrasi stagetimer.io & PIN hanya ada di server lokal.
+- PIN hanya ada di server lokal.
 
 ### Akun & akses kru
 
@@ -242,7 +239,7 @@ bisa mengirim HTTP POST yang sama.
   controller yang sudah tersambung sebelumnya disimpan dan dikirim otomatis begitu sinyal kembali.
 - **Membuka halaman tanpa internet**: setelah pernah dibuka sekali, controller, layar & HP tetap bisa dibuka
   (aplikasi disimpan di perangkat). Tampil salinan terakhir; dokumen, lirik & logo yang pernah tampil ikut tersimpan.
-- **Internet venue tidak bisa diandalkan sama sekali**: pakai aplikasi Mac / Windows (bagian 10). Aplikasi
+- **Internet venue tidak bisa diandalkan sama sekali**: pakai aplikasi Mac / Windows (bagian 9). Aplikasi
   jalan penuh tanpa internet dan otomatis tersinkron dengan ruang online saat internet ada.
 - **Hapus ruang** (Pengaturan → Offline & online) menghapus seluruh isi ruang dari internet setelah show.
 
@@ -269,7 +266,7 @@ Aturan keamanan ada di `database.rules.json`. Kunci ruang tidak pernah bisa diba
 harus menyertakan bukti kunci di permintaan yang sama, sehingga link layar tidak bisa mengubah apa pun.
 Logika timer dipakai bersama oleh server lokal dan versi online (`public/js/engine.js`).
 
-## 10. Aplikasi Mac & Windows
+## 9. Aplikasi Mac & Windows
 
 Installer ada di <https://github.com/senasigit/matador-stage-timer/releases/latest>
 (`.dmg` untuk Mac Apple Silicon / Intel, macOS 12 Monterey atau lebih baru; `.exe` untuk Windows 10/11).

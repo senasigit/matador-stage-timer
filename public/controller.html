@@ -44,6 +44,8 @@
   <symbol id="i-video" viewBox="0 0 24 24"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
   <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/></symbol>
   <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor"/></symbol>
 </svg>
 
@@ -58,8 +60,9 @@
     <button class="pill cloudchip" id="cloudChip" hidden title="Sinkron dengan ruang online"><svg class="ic"><use href="#i-cloud"/></svg><span>Online</span></button>
     <span class="pill" id="cntDisplay" title="Layar panggung yang terhubung"><svg class="ic"><use href="#i-monitor"/></svg><b>0</b></span>
     <span class="pill" id="cntRemote" title="HP yang terhubung"><svg class="ic"><use href="#i-phone"/></svg><b>0</b></span>
-    <a class="btn sm" id="openDisplay" href="/display" target="_blank" rel="noopener"><svg class="ic"><use href="#i-external"/></svg>Buka layar</a>
-    <button class="btn sm" id="btnConnect"><svg class="ic"><use href="#i-phone"/></svg>Hubungkan HP</button>
+    <a class="btn sm" id="openDisplay" href="/display" target="_blank" rel="noopener"><svg class="ic"><use href="#i-external"/></svg><span>Buka layar</span></a>
+    <button class="btn sm" id="btnConnect"><svg class="ic"><use href="#i-phone"/></svg><span>Hubungkan HP</span></button>
+    <button class="btn sm icon" id="btnKeys" title="Pintasan keyboard" aria-label="Pintasan keyboard"><svg class="ic"><use href="#i-keys"/></svg></button>
     <button class="btn sm icon" id="btnSettings" title="Pengaturan" aria-label="Pengaturan"><svg class="ic"><use href="#i-settings"/></svg></button>
   </div>
 </header>
@@ -128,7 +131,7 @@
     </div>
   </section>
 
-  <section class="col">
+  <section class="col side">
     <!-- RUNDOWN -->
     <div class="card rundown">
       <h2>Rundown <span class="h-actions"><button class="btn sm" id="btnAdd"><svg class="ic"><use href="#i-plus"/></svg>Tambah timer</button></span></h2>
@@ -136,43 +139,24 @@
       <div class="rundown-foot" id="rundownFoot"></div>
     </div>
 
-    <!-- DOKUMEN -->
-    <div class="card docs" id="docsCard">
-      <h2>Dokumen &amp; presentasi
-        <span class="h-actions">
-          <button class="btn sm" id="btnLyric" title="Tulis lirik lagu / teks baru"><svg class="ic"><use href="#i-lyric"/></svg>Buat lirik</button>
-          <label class="btn sm" for="fileIn"><svg class="ic"><use href="#i-upload"/></svg>Upload</label>
+    <!-- LAYAR · VIDEO · DOKUMEN (satu panel bertab) -->
+    <div class="card panel" id="panel">
+      <div class="ptabs">
+        <div class="ptab-list" role="tablist" id="pTabs">
+          <button role="tab" data-ptab="screen" class="on"><svg class="ic"><use href="#i-monitor"/></svg>Layar<i class="tdot" id="tdScreen"></i></button>
+          <button role="tab" data-ptab="video"><svg class="ic"><use href="#i-video"/></svg>Video<i class="tdot" id="tdVideo"></i></button>
+          <button role="tab" data-ptab="docs"><svg class="ic"><use href="#i-doc"/></svg>Dokumen<i class="tdot" id="tdDocs"></i></button>
+        </div>
+        <div class="p-acts" data-pfor="screen"><button class="btn sm" id="btnStyle" title="Warna, ukuran angka, bingkai, logo, jam, TIMES UP"><svg class="ic"><use href="#i-palette"/></svg><span class="t">Gaya</span></button></div>
+        <div class="p-acts" data-pfor="video" hidden><button class="btn sm" id="btnShareHelp" title="Bagikan layar laptop lain lewat jaringan"><svg class="ic"><use href="#i-monitor"/></svg><span class="t">Share laptop</span></button></div>
+        <div class="p-acts" data-pfor="docs" hidden>
+          <button class="btn sm" id="btnLyric" title="Tulis lirik lagu / teks baru"><svg class="ic"><use href="#i-lyric"/></svg><span class="t">Lirik</span></button>
+          <label class="btn sm" for="fileIn" title="Upload PDF, PowerPoint, Word, Excel, gambar, lirik .txt"><svg class="ic"><use href="#i-upload"/></svg><span class="t">Upload</span></label>
           <input type="file" id="fileIn" hidden multiple accept=".pdf,.ppt,.pptx,.pps,.ppsx,.key,.odp,.doc,.docx,.rtf,.odt,.pages,.xls,.xlsx,.ods,.numbers,.png,.jpg,.jpeg,.webp,.gif,.txt">
-        </span>
-      </h2>
-      <div class="doc-live" id="docLive" hidden>
-        <div class="doc-name"><span id="docName"></span><span class="doc-live-tag" id="docLiveTag">DI LAYAR</span></div>
-        <div class="doc-thumbs">
-          <figure><div class="thumb" id="thCur"></div><figcaption>Sekarang</figcaption></figure>
-          <figure><div class="thumb next" id="thNext"></div><figcaption>Berikutnya</figcaption></figure>
-        </div>
-        <div class="doc-nav">
-          <button class="btn" data-doc="doc_prev" title="Halaman sebelumnya (Page Up)"><svg class="ic"><use href="#i-left"/></svg>Sebelumnya</button>
-          <div class="pg"><b id="docPage">1</b><span>/ <span id="docPages">?</span></span></div>
-          <button class="btn" data-doc="doc_next" title="Halaman berikutnya (Page Down / clicker)">Berikutnya<svg class="ic"><use href="#i-right"/></svg></button>
-        </div>
-        <div class="doc-acts">
-          <button class="btn" id="docToggle"><svg class="ic"><use href="#i-monitor"/></svg><span>Tampilkan di layar</span></button>
-          <label class="check"><input type="checkbox" id="docPip"> Timer kecil di pojok</label>
         </div>
       </div>
-      <ul class="doc-list" id="docList"></ul>
-      <div class="doc-foot" id="docFoot" hidden><span id="docUsage"></span><button class="btn sm ghost danger" id="btnDocClear"><svg class="ic"><use href="#i-trash"/></svg>Hapus semua</button></div>
-      <div class="upl" id="upl" hidden><div class="upl-bar"><i id="uplBar"></i></div><span id="uplText"></span></div>
-      <div class="drop" id="drop">
-        <svg class="ic"><use href="#i-upload"/></svg>
-        <div><b>Tarik file ke sini</b> atau klik Upload<br><span>PDF · PowerPoint · Word · Excel · gambar · lirik .txt</span></div>
-      </div>
-    </div>
-
-    <!-- LAYAR -->
-    <div class="card screen">
-      <h2>Layar panggung <span class="h-actions"><button class="btn sm" id="btnStyle" title="Warna, ukuran angka, bingkai, logo, jam"><svg class="ic"><use href="#i-palette"/></svg>Gaya tampilan</button></span></h2>
+      <div class="pbody">
+        <div class="ppane screen" data-ppane="screen">
       <div class="field-row">
         <span class="lbl">Mode</span>
         <div class="seg" id="segTheme">
@@ -200,11 +184,8 @@
         <label class="check"><input type="checkbox" data-disp="showNext"> Berikutnya</label>
         <label class="check"><input type="checkbox" data-disp="showProgress"> Progress</label>
       </div>
-    </div>
-
-    <!-- SUMBER VIDEO -->
-    <div class="card video" id="videoCard">
-      <h2>Output &amp; sumber video <span class="h-actions"><button class="btn sm" id="btnShareHelp" title="Bagikan layar laptop lain lewat jaringan"><svg class="ic"><use href="#i-monitor"/></svg>Share laptop lain</button></span></h2>
+        </div>
+        <div class="ppane video" data-ppane="video" id="videoCard" hidden>
       <div class="seg layout-seg" id="segLayout">
         <button data-v="timer"><svg class="ic"><use href="#i-clock"/></svg>Timer</button>
         <button data-v="source"><svg class="ic"><use href="#i-video"/></svg>Sumber video</button>
@@ -212,6 +193,8 @@
       </div>
       <div class="src-list" id="srcList"></div>
       <div class="src-foot"><button class="btn sm" id="btnScanCams" title="Izinkan kamera di komputer ini untuk melihat daftar kamera / capture card"><svg class="ic"><use href="#i-video"/></svg>Cari kamera / capture card</button><span class="hint-line" id="srcHint"></span></div>
+      <details class="ovl-more" id="ovlMore">
+        <summary>Posisi &amp; ukuran timer di atas video</summary>
       <div class="ovl-ctl" id="ovlCtl">
         <div class="ovl-pos" id="ovlPos">
           <button data-p="tl"></button><button data-p="tc"></button><button data-p="tr"></button>
@@ -225,16 +208,53 @@
           <label class="check"><input type="checkbox" id="ovlTitle"> Tampilkan judul segmen di atas timer</label>
         </div>
       </div>
+      </details>
+        </div>
+        <div class="ppane docs" data-ppane="docs" id="docsCard" hidden>
+      <div class="doc-live" id="docLive" hidden>
+        <div class="doc-name"><span id="docName"></span><span class="doc-live-tag" id="docLiveTag">DI LAYAR</span>
+          <label class="check" title="Timer kecil di pojok saat dokumen tampil"><input type="checkbox" id="docPip"> Timer kecil</label>
+          <button class="btn sm" id="docToggle"><svg class="ic"><use href="#i-monitor"/></svg><span>Tampilkan di layar</span></button></div>
+        <div class="doc-thumbs">
+          <figure><div class="thumb" id="thCur"></div><figcaption>Sekarang</figcaption></figure>
+          <figure><div class="thumb next" id="thNext"></div><figcaption>Berikutnya</figcaption></figure>
+        </div>
+        <div class="doc-nav">
+          <button class="btn" data-doc="doc_prev" title="Halaman sebelumnya (Page Up)"><svg class="ic"><use href="#i-left"/></svg>Sebelumnya</button>
+          <div class="pg"><b id="docPage">1</b><span>/ <span id="docPages">?</span></span></div>
+          <button class="btn" data-doc="doc_next" title="Halaman berikutnya (Page Down / clicker)">Berikutnya<svg class="ic"><use href="#i-right"/></svg></button>
+        </div>
+      </div>
+      <ul class="doc-list" id="docList"></ul>
+      <div class="doc-foot" id="docFoot" hidden><span id="docUsage"></span><button class="btn sm ghost danger" id="btnDocClear"><svg class="ic"><use href="#i-trash"/></svg>Hapus semua</button></div>
+      <div class="upl" id="upl" hidden><div class="upl-bar"><i id="uplBar"></i></div><span id="uplText"></span></div>
+      <div class="drop" id="drop">
+        <svg class="ic"><use href="#i-upload"/></svg>
+        <div><b>Tarik file ke sini</b> atau klik Upload<br><span>PDF · PowerPoint · Word · Excel · gambar · lirik .txt</span></div>
+      </div>
+        </div>
+      </div>
     </div>
   </section>
 </main>
 
-<footer class="keys">
-  <span><kbd>Spasi</kbd> mulai/jeda</span><span><kbd>←</kbd> <kbd>→</kbd> timer</span><span><kbd>R</kbd> ulang</span>
-  <span><kbd>+</kbd> <kbd>−</kbd> 1 menit</span><span><kbd>M</kbd> ketik pesan</span><span><kbd>Esc</kbd> sembunyikan pesan</span>
-  <span><kbd>F</kbd> flash</span><span><kbd>B</kbd> blackout</span><span><kbd>D</kbd> siang/malam</span><span><kbd>O</kbd> on air</span>
-  <span><kbd>PgUp</kbd> <kbd>PgDn</kbd> halaman dokumen (clicker)</span>
-</footer>
+<dialog class="dlg" id="dlgKeys">
+  <div class="dlg-head"><h3>Pintasan keyboard</h3><button type="button" class="btn sm icon ghost" data-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button></div>
+  <dl class="keys-list">
+    <dt><kbd>Spasi</kbd></dt><dd>Mulai / jeda</dd>
+    <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Timer sebelumnya / berikutnya</dd>
+    <dt><kbd>R</kbd></dt><dd>Ulang timer</dd>
+    <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Tambah / kurangi 1 menit</dd>
+    <dt><kbd>M</kbd></dt><dd>Ketik pesan</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Sembunyikan pesan</dd>
+    <dt><kbd>F</kbd></dt><dd>Flash</dd>
+    <dt><kbd>B</kbd></dt><dd>Blackout</dd>
+    <dt><kbd>D</kbd></dt><dd>Siang / malam</dd>
+    <dt><kbd>O</kbd></dt><dd>On air</dd>
+    <dt><kbd>J</kbd></dt><dd>Jam besar</dd>
+    <dt><kbd>PgUp</kbd> <kbd>PgDn</kbd></dt><dd>Halaman dokumen (clicker)</dd>
+  </dl>
+</dialog>
 
 <!-- Dialog: edit timer -->
 <dialog class="dlg" id="dlgTimer">
@@ -414,13 +434,12 @@
   <div class="tabs" id="setTabs">
     <button data-tab="umum" class="on">Umum</button>
     <button data-tab="qlab">QLab &amp; API</button>
-    <button data-tab="st">stagetimer.io</button>
     <button data-tab="sync">Offline &amp; online</button>
     <button data-tab="acc">Akun &amp; akses</button>
   </div>
 
   <section data-pane="umum">
-    <p class="note">Nama acara, logo, warna, bingkai, dan jam diatur di <b>Layar panggung → Gaya tampilan</b>.</p>
+    <p class="note">Nama acara, logo, warna, bingkai, dan jam diatur di panel <b>Layar → Gaya</b>.</p>
     <label class="fld"><span>Pesan cepat <em>(satu per baris)</em></span><textarea id="setPresets" rows="6"></textarea></label>
     <label class="check"><input type="checkbox" id="setRemote"> HP boleh mengontrol timer &amp; dokumen (bila dimatikan, HP hanya bisa kirim pesan)</label>
     <div class="dlg-foot"><span class="spacer"></span><button class="btn primary" id="saveUmum">Simpan</button></div>
@@ -440,18 +459,6 @@
       </table>
     </div>
     <p class="hint-line" id="qStatusLine">Status langsung (JSON) untuk aplikasi lain: <code id="qStatus">/api/status</code></p>
-  </section>
-
-  <section data-pane="st" hidden>
-    <p class="note">Teruskan setiap perintah dari aplikasi ini ke <b>room stagetimer.io</b> — berguna untuk layar cadangan atau remote lewat internet. Buat rundown yang <b>sama urutannya</b> di stagetimer.io. API key ada di stagetimer.io → menu room → <i>API</i>. Butuh koneksi internet.</p>
-    <p class="note warn" id="stCloudNote" hidden>Integrasi stagetimer.io hanya tersedia di <b>server lokal</b> (start.command), karena stagetimer.io tidak menerima perintah langsung dari browser.</p>
-    <label class="check st-enable"><input type="checkbox" id="stEnabled"> Aktifkan integrasi stagetimer.io</label>
-    <div class="grid2">
-      <label class="fld"><span>Room ID</span><input type="text" id="stRoom" maxlength="40" placeholder="mis. 6ADP4P5U"></label>
-      <label class="fld"><span>API key</span><input type="password" id="stKey" maxlength="200" placeholder="tempel API key" autocomplete="off"></label>
-    </div>
-    <div class="st-status" id="stStatus"></div>
-    <div class="dlg-foot"><button class="btn" id="stTest">Tes koneksi</button><span class="spacer"></span><button class="btn primary" id="stSave">Simpan</button></div>
   </section>
 
   <section data-pane="acc" hidden>

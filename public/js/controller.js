@@ -125,7 +125,7 @@
     renderScreen();
     renderDocs();
     renderVideo();
-    renderBridgeStatus();
+    renderTabDots();
     if ($('dlgStyle').open) fillStyle();
     if ($('dlgSettings').open) renderSync();
     renderCloudChip();
@@ -655,6 +655,27 @@
     if (handled) e.preventDefault();
   });
 
+  // ───────── Panel bertab: Layar · Video · Dokumen ─────────
+  function showPanel(tab) {
+    if (!document.querySelector('[data-ptab="' + tab + '"]')) tab = 'screen';
+    document.querySelectorAll('[data-ptab]').forEach(b => { const on = b.dataset.ptab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    document.querySelectorAll('[data-ppane]').forEach(x => { x.hidden = x.dataset.ppane !== tab; });
+    document.querySelectorAll('[data-pfor]').forEach(x => { x.hidden = x.dataset.pfor !== tab; });
+    try { localStorage.setItem('st.ptab', tab); } catch (e) { /* abaikan */ }
+  }
+  $('pTabs').addEventListener('click', e => { const b = e.target.closest('[data-ptab]'); if (b) showPanel(b.dataset.ptab); });
+  try { showPanel(localStorage.getItem('st.ptab') || 'screen'); } catch (e) { showPanel('screen'); }
+  // file ditarik ke halaman → langsung ke tab Dokumen
+  window.addEventListener('dragenter', e => { if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) showPanel('docs'); });
+  // titik merah di tab = sedang tampil di layar panggung
+  function renderTabDots() {
+    const d = S.display, V = S.video || {}, m = S.media || {};
+    $('tdScreen').className = 'tdot' + (d.blackout ? ' on' : d.onAir ? ' on' : '');
+    $('tdVideo').className = 'tdot' + (V.layout && V.layout !== 'timer' && V.src ? ' on' : '');
+    $('tdDocs').className = 'tdot' + (m.visible && m.docId ? ' on' : '');
+  }
+  $('btnKeys').addEventListener('click', () => $('dlgKeys').showModal());
+
   // ───────── Dialog umum ─────────
   document.querySelectorAll('dialog').forEach(dlg => {
     dlg.addEventListener('click', e => {
@@ -822,13 +843,6 @@
     const d = S.display;
     $('setPresets').value = S.presets.join('\n');
     $('setRemote').checked = d.remoteControl !== false;
-    $('stEnabled').checked = S.bridge.enabled;
-    $('stRoom').value = S.bridge.roomId || '';
-    $('stKey').value = '';
-    $('stCloudNote').hidden = !S.cloud;
-    ['stEnabled', 'stRoom', 'stKey', 'stTest', 'stSave'].forEach(id => { $(id).disabled = !!S.cloud; });
-    $('stKey').placeholder = S.bridge.apiKeySet ? '•••••• tersimpan (isi untuk mengganti)' : 'tempel API key';
-    renderBridgeStatus();
     renderQlab();
     renderSync();
     renderAccount();
@@ -846,29 +860,6 @@
       act('presets', { list: $('setPresets').value.split('\n') }),
     ]).then(r => { if (r.every(x => x && x.ok)) { ST.toast('Pengaturan disimpan'); $('dlgSettings').close(); } });
   });
-
-  function bridgeParams() {
-    const p = { enabled: $('stEnabled').checked, roomId: $('stRoom').value.trim() };
-    if ($('stKey').value.trim()) p.apiKey = $('stKey').value.trim();
-    return p;
-  }
-  $('stSave').addEventListener('click', () => {
-    act('bridge', bridgeParams()).then(r => { if (r && r.ok) { $('stKey').value = ''; ST.toast('Integrasi disimpan'); } });
-  });
-  $('stTest').addEventListener('click', () => {
-    act('bridge', bridgeParams()).then(r => { if (r && r.ok) { $('stKey').value = ''; act('bridge_test'); } });
-  });
-  function renderBridgeStatus() {
-    if (!S) return;
-    const b = S.bridge;
-    const el = $('stStatus');
-    const txt = b.statusText || (b.enabled ? 'Aktif' : 'Nonaktif');
-    el.textContent = (b.status === 'ok' ? '✓ ' : b.status === 'error' ? '⚠ ' : '') + txt;
-    el.className = 'st-status ' + (b.status || '');
-    if ($('stKey') && document.activeElement !== $('stKey')) {
-      $('stKey').placeholder = b.apiKeySet ? '•••••• tersimpan (isi untuk mengganti)' : 'tempel API key';
-    }
-  }
 
   const CMDS = [
     ['Timer'],

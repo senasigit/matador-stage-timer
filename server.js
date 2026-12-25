@@ -127,19 +127,6 @@ function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNo
 // ───────────────────────────── Perintah ─────────────────────────────
 // Logika timer, pesan, layar & dokumen ada di public/js/engine.js (dipakai juga oleh mode online).
 
-// Perintah khusus server lokal (integrasi stagetimer.io).
-const SERVER_ACTIONS = {
-  bridge(S, p) {
-    const b = S.bridge;
-    if (p.enabled !== undefined) b.enabled = !!p.enabled;
-    if (p.roomId !== undefined) { const r = str(p.roomId, 40).trim(); if (r !== b.roomId) b.messageId = ''; b.roomId = r; }
-    if (typeof p.apiKey === 'string' && p.apiKey.trim()) b.apiKey = str(p.apiKey, 200).trim();
-    if (p.clearKey) b.apiKey = '';
-    setBridgeStatus(b.enabled ? 'idle' : 'off', b.enabled ? 'Aktif — menunggu perintah' : '', true);
-  },
-  bridge_test() { bridgeTest(); },
-};
-
 function removeAssetFiles(d) {
   for (const f of new Set([d.src, d.file].filter(Boolean))) fs.unlink(path.join(MEDIA_DIR, path.basename(f)), () => {});
 }
@@ -161,7 +148,7 @@ function cleanOrphans() {
 
 function exec(action, params, from) {
   const p = params && typeof params === 'object' ? params : {};
-  const r = Engine.exec(state, action, p, from, { now: now(), extra: SERVER_ACTIONS });
+  const r = Engine.exec(state, action, p, from, { now: now() });
   if (!r.ok) return { ok: false, error: r.error };
   broadcast();
   scheduleSave();
@@ -169,7 +156,6 @@ function exec(action, params, from) {
   if (isExternal(r.name)) {
     const extra = r.name === 'message' ? ' "' + state.message.text + '"' : '';
     console.log(`[${new Date().toLocaleTimeString('id-ID')}] ${from.padEnd(4)} → ${r.name}${extra}`);
-    bridgeForward(r.name, p, r.adjustMs);
   }
   return r.data ? { ok: true, data: r.data } : { ok: true };
 }
@@ -193,7 +179,6 @@ function clientCounts(localOnly) {
 }
 
 function publicState() {
-  const b = state.bridge;
   return {
     rev: state.rev,
     rundown: state.rundown,
@@ -220,10 +205,6 @@ function publicState() {
     cloudSync: cloudPublic(),
     access: { key: secure.key },
     account: { app: APP, email: secure.login ? secure.login.email : '', loggedIn: loggedIn() },
-    bridge: {
-      enabled: b.enabled, roomId: b.roomId, apiKeySet: !!b.apiKey,
-      status: bridgeStatus.state, statusText: bridgeStatus.text, statusAt: bridgeStatus.at,
-    },
     serverTz: SERVER_TZ,
     serverNow: now(),
     clients: clientCounts(),
@@ -274,95 +255,6 @@ setInterval(() => {
   const ping = 'event: ping\ndata: ' + Date.now() + '\n\n';
   for (const c of clients) c.res.write(ping);
 }, 10000).unref();
-
-// ───────────────────────────── Integrasi stagetimer.io ─────────────────────────────
-
-let bridgeStatus = state.bridge.enabled
-  ? { state: 'idle', text: 'Aktif — menunggu perintah', at: 0 }
-  : { state: 'off', text: '', at: 0 };
-let bridgeQueue = Promise.resolve();
-
-function setBridgeStatus(st, text, silent) {
-  bridgeStatus = { state: st, text, at: Date.now() };
-  if (!silent) broadcast();
-}
-const bridgeReady = () => state.bridge.enabled && state.bridge.roomId && state.bridge.apiKey;
-
-async function stCall(endpoint, params) {
-  const b = state.bridge;
-  const qs = new URLSearchParams(Object.assign({ room_id: b.roomId }, params || {}));
-  const r = await fetch(`https://api.stagetimer.io/v1/${endpoint}?${qs}`, {
-    headers: { Authorization: 'Bearer ' + b.apiKey },
-    signal: AbortSignal.timeout(6000),
-  });
-  let j = {};
-  try { j = await r.json(); } catch (e) { /* abaikan */ }
-  if (!r.ok || j.ok === false) throw new Error((j && j.message) || 'HTTP ' + r.status);
-  return j;
-}
-
-function bridgeRun(label, fn) {
-  bridgeQueue = bridgeQueue
-    .then(fn)
-    .then(() => setBridgeStatus('ok', 'Terkirim: ' + label),
-      e => { setBridgeStatus('error', label + ' gagal — ' + e.message); console.warn('[stagetimer.io]', label, e.message); });
-}
-
-const msgRef = () => (state.bridge.messageId ? { message_id: state.bridge.messageId } : { index: '1' });
-
-async function stShowMessage(text, color) {
-  const params = { text, color: ['green', 'red'].includes(color) ? color : 'white', bold: 'true' };
-  try {
-    await stCall('update_message', Object.assign({}, msgRef(), params));
-  } catch (e) {
-    // Room belum punya pesan → buat satu, lalu pakai seterusnya.
-    const j = await stCall('create_message', params);
-    state.bridge.messageId = (j.data && j.data._id) || '';
-    scheduleSave();
-  }
-  await stCall('show_message', msgRef());
-}
-
-function bridgeForward(action, p, adjustMs) {
-  if (!bridgeReady()) return;
-  const idx = String(Engine.curIndex(state) + 1);
-  const running = state.timer.running;
-  const m = state.message;
-  const calls = [];
-  switch (action) {
-    case 'start': case 'go': calls.push(hasTarget(p) ? ['start_timer', { index: idx }] : ['start']); break;
-    case 'pause': calls.push(['stop']); break;
-    case 'toggle': calls.push([running ? 'start' : 'stop']); break;
-    case 'reset': calls.push(['reset', running ? { autostart: 'true' } : {}]); break;
-    case 'next': case 'prev': case 'load':
-      calls.push(['select_timer', { index: idx }]);
-      if (running) calls.push(['start']);
-      break;
-    case 'set': calls.push(['reset']); break;
-    case 'add': calls.push(['add_time', { milliseconds: String(adjustMs) }]); break;
-    case 'sub': calls.push(['subtract_time', { milliseconds: String(adjustMs) }]); break;
-    case 'message': return bridgeRun('pesan', () => stShowMessage(m.text, m.color));
-    case 'message_toggle':
-      if (m.visible) return bridgeRun('pesan', () => stShowMessage(m.text, m.color));
-      calls.push(['hide_message', msgRef()]);
-      break;
-    case 'message_hide': case 'message_clear': calls.push(['hide_message', msgRef()]); break;
-    case 'flash': calls.push(['start_flashing', { count: String(state.display.flashCount) }]); break;
-    case 'blackout': calls.push([state.display.blackout ? 'enable_blackout' : 'disable_blackout']); break;
-    default: return;
-  }
-  bridgeRun(action, async () => { for (const [ep, q] of calls) await stCall(ep, q); });
-}
-
-function bridgeTest() {
-  const b = state.bridge;
-  if (!b.roomId || !b.apiKey) { setBridgeStatus('error', 'Isi Room ID dan API key terlebih dulu', true); return; }
-  setBridgeStatus('idle', 'Menguji koneksi…', true);
-  bridgeQueue = bridgeQueue
-    .then(() => stCall('test_auth'))
-    .then(() => setBridgeStatus('ok', 'Terhubung ke room ' + b.roomId),
-      e => setBridgeStatus('error', 'Gagal — ' + e.message));
-}
 
 // ───────────────────────────── OSC (QLab) ─────────────────────────────
 
@@ -898,7 +790,6 @@ async function onlinePush(link) {
   }
 
   const cs = JSON.parse(JSON.stringify(state));
-  delete cs.bridge;
   delete cs.sync;
   cs.docs = docs;
   cs.logos = logos;
