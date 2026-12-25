@@ -198,6 +198,9 @@ function publicState() {
     },
     sync: { linkSet: !!state.sync.link, room: linkRoom(state.sync.link), busy: onlineBusy },
     video: state.video,
+    plan: state.plan,
+    report: state.report,
+    shows: state.shows,
     // kind 'out' = layar panggung yang meneruskan video kamera ke preview (HP / controller lain)
     shares: [...shares.values()].map(x => ({ id: x.sid, name: x.name, kind: x.kind || '' }))
       .concat(Object.entries(cloud.shares).filter(([id]) => !shares.has(id)).map(([id, x]) => ({ id, name: x.name, kind: x.kind, online: true }))),
@@ -364,7 +367,7 @@ const ROUTES = {
   '/': 'index.html',
   '/controller': 'controller.html', '/foh': 'controller.html',
   '/display': 'display.html', '/layar': 'display.html',
-  '/hp': 'hp.html', '/remote': 'hp.html',
+  '/hp': 'hp.html', '/remote': 'hp.html', '/backstage': 'backstage.html', '/kru': 'backstage.html', '/produksi': 'produksi.html',
   '/share': 'share.html', '/app-login-done': 'app-login-done.html',
 };
 const CORS = {
@@ -808,7 +811,7 @@ async function onlinePush(link) {
 // Bila bagian yang sama diubah di dua tempat saat sinyal putus, isi aplikasi FOH yang dipakai.
 
 const CS_FILE = path.join(DATA_DIR, 'cloudsync.json');
-const SYNC_KEYS = ['rundown', 'currentId', 'timer', 'message', 'presets', 'display', 'docs', 'media', 'logos', 'video'];
+const SYNC_KEYS = ['rundown', 'currentId', 'timer', 'message', 'presets', 'display', 'docs', 'media', 'logos', 'video', 'plan', 'report', 'shows'];
 
 function loadCs() {
   let j = {};
@@ -862,7 +865,7 @@ function setCloud(status, error) {
 function cloudLinks() {
   if (!cs.room) return null;
   const o = cs.origin || ONLINE, r = cs.room, k = cs.key;
-  return { hp: `${o}/hp#r=${r}&k=${k}`, display: `${o}/display#r=${r}`, share: `${o}/share#r=${r}`, controller: `${o}/controller#r=${r}&k=${k}` };
+  return { hp: `${o}/hp#r=${r}&k=${k}`, display: `${o}/display#r=${r}`, backstage: `${o}/backstage#r=${r}`, share: `${o}/share#r=${r}`, controller: `${o}/controller#r=${r}&k=${k}` };
 }
 function publicStatus() {
   if (cs.off) return 'off';

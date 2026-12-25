@@ -18,7 +18,8 @@ const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(ROOT, 'public', 'app');
 const KEY = process.env.ST_UPDATE_KEY || path.join(os.homedir(), '.matador-stage-timer', 'update-key.pem');
-const REPO = 'senasigit/matador-stage-timer';
+// Installer diunduh dari repo publik khusus unduhan (tanpa source code); repo utama tetap privat.
+const REPO = 'senasigit/matador-stage-timer-downloads';
 
 /**
  * Versi installer terbaru yang SUDAH ada di GitHub Releases (beserta link unduh langsung per installer),

@@ -46,13 +46,18 @@
   <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.75 4.75 0 0 0 7 18.5z"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
   <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 7.7-1.5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></symbol>
   <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor"/></symbol>
 </svg>
 
 <header class="topbar">
   <div class="brandmark">
-    <span class="logo"><svg class="ic"><use href="#i-clock"/></svg></span>
-    <div><b id="hdrBrand">STAGE TIMER</b><small>Controller FOH · Time keeper</small></div>
+    <a class="logo" id="homeLink" href="/" title="Menu aplikasi (Beranda)"><svg class="ic"><use href="#i-clock"/></svg></a>
+    <div><b id="hdrBrand">STAGE TIMER</b><small>Stage Timer · Controller FOH</small></div>
   </div>
   <div class="hdr-clock" title="Waktu nyata sesuai zona lokasi"><span id="hdrClock">--:--:--</span><small id="hdrTz"></small></div>
   <div class="hdr-right">
@@ -67,6 +72,13 @@
   </div>
 </header>
 <div class="updbar" id="updBar" hidden><svg class="ic"><use href="#i-upload"/></svg><span id="updText">Versi baru aplikasi tersedia</span><button class="btn sm primary" id="updGo">Unduh sekarang</button><button class="btn sm ghost" id="updLater">Nanti</button></div>
+<div class="stagealert" id="stageAlert" hidden role="alert">
+  <svg class="ic"><use href="#i-alert"/></svg>
+  <div><b>Layar panggung terputus</b><span id="stageAlertText">Cek kabel HDMI / Wi-Fi komputer layar, lalu buka ulang layar panggung.</span></div>
+  <button class="btn sm" id="stageAlertOpen"><svg class="ic"><use href="#i-external"/></svg>Buka layar</button>
+  <button class="btn sm ghost" id="stageAlertOk">Oke</button>
+</div>
+<div class="snack" id="snack" hidden role="status"><span id="snackText"></span><button class="btn sm" id="snackUndo"><svg class="ic"><use href="#i-undo"/></svg>Batalkan</button></div>
 <div class="offbar" id="offBar" hidden><svg class="ic"><use href="#i-wifi-off"/></svg><span id="offText">Offline</span></div>
 
 <main class="layout">
@@ -78,9 +90,10 @@
         <span class="preview-tag">PREVIEW LAYAR</span>
       </div>
       <div class="now">
-        <div class="now-top"><span class="badge" id="nowState">SIAP</span><span id="nowPos"></span></div>
+        <div class="now-top"><span class="badge" id="nowState">SIAP</span><span class="offs" id="nowOffset" hidden title="Offset jadwal: perkiraan selesai segmen ini dibanding jam rencana"></span><span id="nowPos"></span></div>
         <div class="now-title" id="nowTitle">—</div>
         <div class="now-speaker" id="nowSpeaker"></div>
+        <div class="now-notes" id="nowNotes" hidden></div>
         <div class="now-time" id="nowTime">--:--</div>
         <div class="now-bar"><i id="nowBar"></i></div>
         <dl class="now-meta">
@@ -88,6 +101,7 @@
           <div><dt>Akhir show ±</dt><dd id="showEnd">--:--</dd></div>
           <div><dt>Berikutnya</dt><dd id="nowNext">—</dd></div>
         </dl>
+        <div class="curfew" id="curfewBox" hidden title="Batas akhir show (hard time / curfew) — atur di Rundown &amp; Produksi"><span>Batas akhir <b id="curfewAt"></b></span><b id="curfewVal">--</b></div>
       </div>
     </div>
 
@@ -134,7 +148,10 @@
   <section class="col side">
     <!-- RUNDOWN -->
     <div class="card rundown">
-      <h2>Rundown <span class="h-actions"><button class="btn sm" id="btnAdd"><svg class="ic"><use href="#i-plus"/></svg>Tambah timer</button></span></h2>
+      <h2><span class="rd-title">Rundown <small id="planName"></small></span><span class="h-actions">
+        <button class="btn sm icon" id="btnLock" title="Kunci show — rundown &amp; dokumen tidak bisa diubah / dihapus" aria-label="Kunci show"><svg class="ic"><use href="#i-unlock"/></svg></button>
+        <a class="btn sm" id="btnShow" href="/produksi" target="_blank" rel="noopener" title="Rundown &amp; Produksi: editor rundown, library show, impor Excel / Sheets, ekspor, laporan, cadangan"><svg class="ic"><use href="#i-folder"/></svg><span>Produksi</span></a>
+        <button class="btn sm" id="btnAdd"><svg class="ic"><use href="#i-plus"/></svg><span>Tambah timer</span></button></span></h2>
       <ol class="rows" id="rows"></ol>
       <div class="rundown-foot" id="rundownFoot"></div>
     </div>
@@ -253,6 +270,7 @@
     <dt><kbd>O</kbd></dt><dd>On air</dd>
     <dt><kbd>J</kbd></dt><dd>Jam besar</dd>
     <dt><kbd>PgUp</kbd> <kbd>PgDn</kbd></dt><dd>Halaman dokumen (clicker)</dd>
+    <dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>Z</kbd></dt><dd>Batalkan perubahan rundown / timer terakhir</dd>
   </dl>
 </dialog>
 
@@ -278,6 +296,11 @@
         <button type="button" class="chip" data-min="60">60</button>
       </div>
     </div>
+    <div class="grid2">
+      <label class="fld"><span>Jam mulai rencana <em>(opsional)</em></span><input type="time" name="start"></label>
+      <label class="fld"><span>PIC <em>(opsional)</em></span><input type="text" name="pic" maxlength="80" placeholder="mis. Agung (SM)"></label>
+    </div>
+    <label class="fld"><span>Catatan FOH / cue <em>(hanya terlihat di controller)</em></span><textarea name="notes" rows="2" maxlength="1000" placeholder="mis. Cue SD: stand by band · LX: blackout · MC: pengumuman sponsor"></textarea></label>
     <label class="fld" id="fldTarget" hidden><span>Selesai tepat pukul</span><input type="time" name="target"><span class="hint">Timer menghitung mundur sampai jam ini (waktu lokasi), mis. siaran berakhir 21:00.</span></label>
     <div class="grid2">
       <label class="fld"><span><i class="sw y"></i>Kuning saat sisa</span><input type="text" name="yellow" placeholder="1:00"></label>
@@ -395,7 +418,7 @@
 </dialog>
 
 <!-- Dialog: hubungkan perangkat -->
-<dialog class="dlg wide" id="dlgConnect">
+<dialog class="dlg wide conn-dlg" id="dlgConnect">
   <div class="dlg-head"><h3>Hubungkan perangkat</h3><button type="button" class="btn sm icon ghost" data-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <div class="seg conn-mode" id="connMode" hidden><button data-v="net" class="on">Lewat internet — dari mana saja</button><button data-v="lan">Wi-Fi venue — tanpa internet</button></div>
   <p class="note" id="connectNote">Semua perangkat harus tersambung ke <b>Wi-Fi / LAN yang sama</b> dengan komputer ini. Scan QR dengan kamera HP, atau ketik alamatnya di browser.</p>
@@ -420,6 +443,12 @@
       <div class="url-row"><code id="urlShare"></code><button class="btn sm icon" data-copy="urlShare" title="Salin"><svg class="ic"><use href="#i-copy"/></svg></button></div>
     </div>
     <div class="connect-item">
+      <h4><svg class="ic"><use href="#i-doc"/></svg>Backstage kru</h4>
+      <p>Untuk kru / SM / MC: timer, jadwal rencana vs perkiraan, PIC &amp; cue. Hanya melihat.</p>
+      <div class="qr" id="qrBack"></div>
+      <div class="url-row"><code id="urlBack"></code><button class="btn sm icon" data-copy="urlBack" title="Salin"><svg class="ic"><use href="#i-copy"/></svg></button></div>
+    </div>
+    <div class="connect-item">
       <h4><svg class="ic"><use href="#i-settings"/></svg>Controller lain</h4>
       <p>Laptop lain (mis. operator dokumen / show director) bisa membuka controller ini juga.</p>
       <div class="qr" id="qrCtrl"></div>
@@ -429,6 +458,7 @@
 </dialog>
 
 <!-- Dialog: pengaturan -->
+
 <dialog class="dlg wide" id="dlgSettings">
   <div class="dlg-head"><h3>Pengaturan</h3><button type="button" class="btn sm icon ghost" data-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button></div>
   <div class="tabs" id="setTabs">
@@ -518,6 +548,8 @@
 <script src="/js/app.js"></script>
 <script src="/js/qr.js"></script>
 <script src="/js/docview.js"></script>
+<script src="/js/schedule.js"></script>
+<script src="/js/showkit.js"></script>
 <script src="/js/controller.js"></script>
 </body>
 </html>

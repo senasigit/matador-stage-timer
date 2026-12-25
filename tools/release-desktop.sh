@@ -3,7 +3,8 @@
 #   tools/release-desktop.sh 1.0.2
 # 1) naikkan versi desktop/package.json, commit, tag desktop-v<versi>, push
 # 2) tunggu GitHub Actions selesai membuat installer (.dmg Mac Intel & Apple Silicon, .exe Windows)
-# 3) firebase deploy → manifest update memuat versi baru + link unduh langsung;
+# 3) salin installer ke repo publik senasigit/matador-stage-timer-downloads (hanya installer, tanpa source code)
+# 4) firebase deploy → manifest update memuat versi baru + link unduh langsung;
 #    aplikasi yang terpasang menampilkan notifikasi "Versi baru … — Unduh".
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -23,5 +24,13 @@ RUN=$(gh run list --workflow desktop.yml --branch "desktop-v$V" --limit 1 --json
 gh run watch "$RUN" --exit-status --interval 30
 
 gh release view "desktop-v$V" --json assets -q '.assets[].name'
+
+PUB=senasigit/matador-stage-timer-downloads
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+gh release download "desktop-v$V" --dir "$TMP" --pattern '*.dmg' --pattern '*.exe'
+gh release create "desktop-v$V" --repo "$PUB" --title "Stage Timer $V" --latest \
+  --notes "Installer Stage Timer $V untuk Mac (Apple Silicon & Intel) dan Windows. Cara pasang: lihat README." \
+  "$TMP"/*.dmg "$TMP"/*.exe
 firebase deploy --only hosting --project matador-stage-timer
 echo "Selesai: aplikasi yang terpasang akan menawarkan versi $V."

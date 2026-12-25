@@ -131,7 +131,12 @@ function stopServer() {
 }
 
 function reloadWindows() {
-  if (ctlWin && !ctlWin.isDestroyed()) ctlWin.loadURL(base() + '/controller');
+  if (ctlWin && !ctlWin.isDestroyed()) {
+    // buka lagi halaman yang sedang dipakai (Beranda / Stage Timer / Produksi)
+    let page = '/';
+    try { const u = new URL(ctlWin.webContents.getURL()); if (isLocal(u.href)) page = u.pathname + u.search + u.hash; } catch (e) { /* abaikan */ }
+    ctlWin.loadURL(base() + page);
+  }
   if (dispWin && !dispWin.isDestroyed()) dispWin.loadURL(base() + '/display');
 }
 
@@ -167,7 +172,7 @@ function createController() {
   // Controller di monitor utama
   const prim = screen.getPrimaryDisplay().workArea;
   ctlWin.setBounds({ x: prim.x + Math.max(0, (prim.width - 1440) / 2), y: prim.y + Math.max(0, (prim.height - 900) / 2), width: Math.min(1440, prim.width), height: Math.min(900, prim.height) });
-  ctlWin.loadURL(base() + '/controller');
+  ctlWin.loadURL(base() + '/'); // Beranda: menu modul (Stage Timer, Rundown & Produksi, Backstage)
   ctlWin.on('close', e => {
     if (quitting || TEST || !dispWin) return;
     const r = dialog.showMessageBoxSync(ctlWin, {
@@ -409,7 +414,7 @@ function notify(title, body, onClick) {
 function shellDownloadUrl(sh) {
   const key = (IS_MAC ? 'mac' : 'win') + '-' + (process.arch === 'arm64' ? 'arm64' : 'x64');
   const u = (sh.assets && sh.assets[key]) || sh.url || '';
-  return /^https:\/\/github\.com\/senasigit\/matador-stage-timer\//.test(u) ? u : 'https://github.com/senasigit/matador-stage-timer/releases/latest';
+  return /^https:\/\/github\.com\/senasigit\/matador-stage-timer(-downloads)?\//.test(u) ? u : 'https://github.com/senasigit/matador-stage-timer-downloads/releases/latest';
 }
 function downloadShell() {
   if (!shellUpdate) return;

@@ -1,0 +1,46 @@
+/* Matador Show — Rundown & Produksi (halaman penuh, boleh scroll) */
+body.prod { height: auto !important; min-height: 100vh; overflow: auto !important; }
+.prod-main { width: 100%; max-width: 1500px; margin: 0 auto; padding: 16px 18px 40px; }
+.prod-main > .tabs { position: sticky; top: 57px; z-index: 15; background: var(--bg); margin-bottom: 16px; }
+.prod-main > section { padding: 18px; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); }
+.prod .lib-list { max-height: none; }
+.prod .table-wrap, .prod .imp-table { max-height: 62vh; }
+.prod .logo { text-decoration: none; }
+.ed-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 12px; }
+.ed-info { font-size: 13.5px; color: var(--muted); }
+.ed-info b { color: var(--text); }
+.ed-info .dim { color: var(--dim); }
+.ed-lock { display: inline-flex; align-items: center; gap: 6px; color: var(--amber); font-size: 13px; font-weight: bold; }
+.ed-lock .ic { width: 16px; height: 16px; }
+.ed-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+.ed { width: 100%; min-width: 1080px; border-collapse: collapse; font-size: 14px; }
+.ed th { position: sticky; top: 0; z-index: 1; padding: 8px 6px; background: var(--panel2); color: var(--muted); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; text-align: left; white-space: nowrap; }
+.ed td { padding: 4px 4px; border-top: 1px solid var(--line); vertical-align: top; }
+.ed tr.cur td { background: #11291b; }
+.ed tr.cur td.c-no { box-shadow: inset 3px 0 0 var(--green); color: var(--green); }
+.ed input, .ed select, .ed textarea { width: 100%; height: 34px; padding: 0 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text); font: inherit; }
+.ed textarea { height: 34px; padding: 7px 8px; resize: none; line-height: 1.35; font-size: 13px; color: #f0d9a8; overflow: hidden; }
+.ed input:hover, .ed select:hover, .ed textarea:hover { border-color: var(--line2); }
+.ed input:focus, .ed select:focus, .ed textarea:focus { outline: 0; border-color: var(--blue); background: var(--bg2); }
+.ed input::placeholder { color: var(--dim); }
+.ed input:disabled, .ed select:disabled, .ed textarea:disabled { opacity: .75; cursor: not-allowed; }
+.ed input[data-f=title] { font-weight: bold; }
+.ed .saved { border-color: var(--green) !important; }
+.ed .c-no { width: 34px; padding-top: 12px; text-align: center; color: var(--dim); font-weight: bold; }
+.ed .c-at { width: 78px; }
+.ed .c-ex { width: 78px; padding: 12px 8px 0; color: var(--muted); font-weight: bold; font-variant-numeric: tabular-nums; }
+.ed td.c-ex.late { color: #ff8a8a; }
+.ed td.c-ex.early { color: #93c5fd; }
+.ed td.c-ex.done { color: var(--dim); font-weight: normal; }
+.ed .c-du { width: 96px; }
+.ed .c-mo { width: 118px; }
+.ed .c-sp { width: 150px; }
+.ed .c-pic { width: 130px; }
+.ed .c-nt { min-width: 220px; }
+.ed .c-act { width: 112px; white-space: nowrap; padding-top: 5px; }
+.ed .c-act .ib, .ed .c-act .mv { display: inline-grid; vertical-align: top; }
+.ed .c-act .mv { display: inline-flex; }
+.ed .ib.del:hover { color: #ff8a8a; }
+.ed td.empty { padding: 30px; text-align: center; color: var(--muted); }
+.prod-main .hint-line { margin: 12px 2px 0; }
+@media (max-width: 760px) { .prod-main { padding: 10px; } .prod-main > section { padding: 12px; } .prod-main > .tabs { overflow-x: auto; } }

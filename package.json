@@ -1,11 +1,12 @@
 {
   "name": "stage-timer",
   "version": "1.0.0",
-  "description": "Stage timer web-based untuk time keeper & show director: controller FOH, layar panggung, remote HP, trigger QLab (OSC), dokumen & presentasi.",
+  "description": "Matador Show: Stage Timer (controller FOH, layar panggung, remote HP, QLab OSC), Rundown & Produksi, Backstage kru.",
   "main": "server.js",
   "private": true,
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=18"

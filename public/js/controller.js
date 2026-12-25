@@ -8,11 +8,13 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = (name, fill) => `<svg class="ic${fill ? ' fill' : ''}"><use href="#i-${name}"/></svg>`;
-  const act = (a, p) => ST.send(a, p);
+  // Lewat STShow (ctl-show.js) supaya perubahan bisa dibatalkan dengan Ctrl/⌘+Z
+  const act = (a, p) => (window.STShow ? STShow.act(a, p) : ST.send(a, p));
   const fmt = s => C.formatDur(s, s >= 3600);
 
   let S = null;
   let info = null;
+  let lastSched = 0;
   let msgColor = 'white';
   let draggingBright = false;
   let selectedIp = '';
@@ -53,7 +55,7 @@
   setTimeout(() => { if (!isOk) renderOffBar(); }, 5000);
 
   // ───────── Aplikasi desktop: versi installer baru → tombol unduh langsung ─────────
-  const REPO_DL = 'https://github.com/senasigit/matador-stage-timer/';
+  const REPO_DL = 'https://github.com/senasigit/matador-stage-timer-downloads/';
   function newerVer(a, b) {
     const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
     for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0); }
@@ -109,6 +111,8 @@
     if (mode === 'cloud' && (!ST.room.id || !ST.room.key)) { location.replace('/'); return; }
     ifr.src = ST.link('/display', false, '?preview=1');
     $('openDisplay').href = ST.link('/display', false);
+    $('btnShow').href = ST.link('/produksi', true);
+    $('homeLink').href = ST.link('/', true);
     $('openDisplay').addEventListener('click', openStage);
     if (mode === 'cloud') $('fileIn').setAttribute('accept', '.pdf,.png,.jpg,.jpeg,.webp,.gif,.txt');
   });
@@ -162,8 +166,19 @@
     if (top < ol.scrollTop + 4) ol.scrollTop = Math.max(0, top - 6);
     else if (bot > ol.scrollTop + ol.clientHeight - 4) ol.scrollTop = bot - ol.clientHeight + 6;
   }
+  // Ukuran daftar / baris aktif bisa berubah setelah layout (jendela diubah, jam rencana muncul):
+  // pastikan timer aktif tetap terlihat penuh, tanpa melawan scroll manual operator.
+  let rowsRO = null, rowsROFor = null;
+  function watchRows(ol) {
+    if (!window.ResizeObserver) return;
+    if (!rowsRO) rowsRO = new ResizeObserver(() => { const o = $('rows'); if (o) keepActiveVisible(o); });
+    const r = ol.querySelector('.row.active');
+    if (rowsROFor === r) return;
+    rowsRO.disconnect(); rowsRO.observe(ol); if (r) rowsRO.observe(r); rowsROFor = r;
+  }
   function renderRows() {
-    const key = JSON.stringify([S.rundown, S.currentId, S.timer.running]);
+    const plan = S.plan || {};
+    const key = JSON.stringify([S.rundown, S.currentId, S.timer.running, plan.start, plan.locked]);
     if (key === rowsKey) return;
     rowsKey = key;
     const ol = $('rows');
@@ -171,13 +186,17 @@
     if (!S.rundown.length) {
       ol.innerHTML = '<li class="empty">Belum ada timer.<br>Klik <b>Tambah timer</b> untuk membuat rundown.</li>';
     } else {
+      const at = window.STShow ? STShow.plannedTimes(S.rundown, plan) : [];
       ol.innerHTML = S.rundown.map((t, i) => {
         const active = t.id === S.currentId;
         const running = active && S.timer.running;
-        const sub = [t.speaker, modeText(t)].filter(Boolean).join(' · ');
-        return `<li class="row${active ? ' active' : ''}${running ? ' running' : ''}" data-id="${esc(t.id)}">
+        const sub = [t.speaker, t.pic && 'PIC ' + t.pic, modeText(t)].filter(Boolean).join(' · ');
+        const clk = at[i] != null ? `<b class="rclk${t.start ? ' fix' : ''}" title="${t.start ? 'Jam mulai rencana' : 'Perkiraan dari jam mulai show'}">${STShow.hm(at[i])}</b>` : '';
+        const exp = at[i] != null ? `<b class="rexp" data-i="${i}"></b>` : '';
+        const note = t.notes ? `<svg class="ic rnote" aria-label="Ada catatan"><use href="#i-doc"/></svg>` : '';
+        return `<li class="row${active ? ' active' : ''}${running ? ' running' : ''}" data-id="${esc(t.id)}"${t.notes ? ` title="${esc(t.notes)}"` : ''}>
           <span class="num">${i + 1}</span>
-          <div class="ri"><div class="rt">${esc(t.title)}</div><div class="rs">${esc(sub)}</div></div>
+          <div class="ri"><div class="rt">${esc(t.title)}</div><div class="rs">${clk}${exp}${note}${esc(sub)}</div></div>
           <span class="rd"${active ? ' id="activeDur"' : ''}>${durLabel(t)}</span>
           <div class="ra">
             <button class="ib go${running ? ' pausing' : ''}" data-row="go" title="${running ? 'Jeda' : (active ? 'Mulai' : 'Mulai timer ini dari awal')}" aria-label="${running ? 'Jeda' : 'Mulai'}">${icon(running ? 'pause' : 'play', true)}</button>
@@ -188,9 +207,10 @@
       }).join('');
     }
     ol.scrollTop = keepTop;
-    if (S.currentId !== rowsActive) { rowsActive = S.currentId; keepActiveVisible(ol); }
+    lastSched = 0; // isi ulang jam perkiraan
+    if (S.currentId !== rowsActive) { rowsActive = S.currentId; keepActiveVisible(ol); watchRows(ol); }
     const total = S.rundown.reduce((a, t) => a + (t.mode === 'tod' ? 0 : t.duration), 0);
-    $('rundownFoot').innerHTML = `<span>${S.rundown.length} timer</span><span>Total durasi <b>${C.formatDur(total, total >= 3600)}</b></span>`;
+    $('rundownFoot').innerHTML = `<span>${S.rundown.length} timer${plan.locked ? ' · <b class="lockd">terkunci</b>' : ''}</span><span>Total durasi <b>${C.formatDur(total, total >= 3600)}</b></span>`;
   }
 
   $('rows').addEventListener('click', e => {
@@ -207,13 +227,14 @@
     }
     const k = b.dataset.row;
     if (k === 'go') act(id === S.currentId ? 'toggle' : 'go', id === S.currentId ? {} : { id });
+    else if (S.plan && S.plan.locked) ST.toast('Show terkunci — buka kunci (ikon gembok) untuk mengubah rundown', 'err');
     else if (k === 'edit') openTimer(id);
     else act('timer_move', { id, dir: k === 'up' ? -1 : 1 });
     b.blur();
   });
   $('rows').addEventListener('dblclick', e => {
     const li = e.target.closest('.row');
-    if (li && !e.target.closest('[data-row]')) openTimer(li.dataset.id);
+    if (li && !e.target.closest('[data-row]') && !(S.plan && S.plan.locked)) openTimer(li.dataset.id);
   });
 
   // ───────── Transport ─────────
@@ -570,7 +591,9 @@
     const v = C.computeView(S, now, tz);
     const t = v.timer;
     setText('nowTitle', t ? t.title : 'Belum ada timer');
-    setText('nowSpeaker', t && t.speaker ? t.speaker : '');
+    setText('nowSpeaker', t ? [t.speaker, t.pic && 'PIC ' + t.pic].filter(Boolean).join(' · ') : '');
+    const notes = t && t.notes ? t.notes : '';
+    if (lastText.nowNotes !== notes) { setText('nowNotes', notes); $('nowNotes').hidden = !notes; }
     setText('nowPos', t ? `Timer ${v.index + 1} / ${v.count}` : '');
     setText('nowTime', v.text);
     $('nowTime').className = 'now-time ph-' + v.phase;
@@ -601,7 +624,40 @@
       }
     }
     setText('showEnd', showEnd ? C.formatClock(showEnd, tz, d.hour12, false) : '--:--');
+    // Batas akhir (hard time / curfew): peringatan bila perkiraan akhir show melewatinya
+    const pe = S.plan && S.plan.end;
+    $('curfewBox').hidden = !pe;
+    if (pe) {
+      const cf = C.todTarget(pe, tz, now + off);
+      const diff = showEnd && cf ? Math.round((showEnd - cf) / 1000) : null;
+      setText('curfewAt', pe);
+      setText('curfewVal', diff == null ? '--' : diff > 0 ? 'AKHIR SHOW LEWAT +' + fmt(diff) : 'aman · sisa ' + fmt(-diff));
+      const cls = diff > 0 ? 'over' : diff != null && diff > -300 ? 'warn' : 'ok';
+      if ($('curfewBox').dataset.s !== cls) { $('curfewBox').dataset.s = cls; $('curfewBox').className = 'curfew ' + cls; }
+    }
     setText('nowNext', v.next ? v.next.title : '—');
+
+    // Offset jadwal (seperti Ontime): telat / lebih cepat dibanding jam rencana, dan jam perkiraan tiap segmen
+    if (window.STSchedule && now - lastSched > 900) {
+      lastSched = now;
+      const sc = STSchedule.compute(S, now, tz);
+      const started = v.running || v.elapsed > 0 || (S.report && S.report.items.length > 0);
+      const ofs = $('nowOffset');
+      ofs.hidden = sc.offset == null || !started;
+      if (!ofs.hidden) {
+        setText('nowOffset', STSchedule.offsetText(sc.offset));
+        ofs.className = 'offs ' + (Math.abs(sc.offset) < 30 ? 'ok' : sc.offset > 0 ? 'late' : 'early');
+      }
+      document.querySelectorAll('#rows .rexp').forEach(el => {
+        const i = +el.dataset.i, r = sc.rows[i];
+        let txt = '', cls = 'rexp';
+        if (r && r.planned != null && r.start != null && i >= sc.index && started) {
+          const dm = Math.round((r.start - r.planned) / 60000);
+          if (Math.abs(dm) >= 1) { txt = '→ ' + C.formatClock(r.start, tz, d.hour12, false); cls += dm > 0 ? ' late' : ' early'; }
+        }
+        if (el.textContent !== txt) { el.textContent = txt; el.className = cls; el.title = txt ? 'Perkiraan mulai (' + (cls.includes('late') ? 'telat' : 'lebih cepat') + ' dari rencana)' : ''; }
+      });
+    }
 
     // Tombol mulai/jeda
     const tb = $('btnToggle');
@@ -705,7 +761,7 @@
   function openTimer(id) {
     editId = id || null;
     const t = id ? S.rundown.find(x => x.id === id)
-      : { title: 'Segmen ' + (S.rundown.length + 1), speaker: '', mode: 'down', duration: 300, target: '', yellow: 60, red: 15 };
+      : { title: 'Segmen ' + (S.rundown.length + 1), speaker: '', mode: 'down', duration: 300, target: '', yellow: 60, red: 15, start: '', pic: '', notes: '' };
     if (!t) return;
     $('dlgTimerTitle').textContent = id ? 'Edit timer' : 'Timer baru';
     F('title').value = t.title;
@@ -713,17 +769,24 @@
     setMode(t.mode);
     F('duration').value = t.mode === 'up' && !t.duration ? '' : C.formatDur(t.duration, t.duration >= 3600);
     F('target').value = t.target || '';
+    F('start').value = t.start || '';
+    F('pic').value = t.pic || '';
+    F('notes').value = t.notes || '';
     F('yellow').value = C.formatDur(t.yellow);
     F('red').value = C.formatDur(t.red);
     $('btnDelete').hidden = !id;
     $('dlgTimer').showModal();
     setTimeout(() => F('title').select(), 30);
   }
-  $('btnAdd').addEventListener('click', () => openTimer(null));
+  $('btnAdd').addEventListener('click', () => {
+    if (S.plan && S.plan.locked) { ST.toast('Show terkunci — buka kunci dulu untuk menambah timer', 'err'); return; }
+    openTimer(null);
+  });
 
   form.addEventListener('submit', e => {
     e.preventDefault();
-    const data = { title: F('title').value.trim() || 'Tanpa judul', speaker: F('speaker').value.trim(), mode: editMode };
+    const data = { title: F('title').value.trim() || 'Tanpa judul', speaker: F('speaker').value.trim(), mode: editMode,
+      start: F('start').value, pic: F('pic').value.trim(), notes: F('notes').value.trim() };
     if (editMode === 'tod') {
       if (!F('target').value) { ST.toast('Isi jam selesai', 'err'); return; }
       data.target = F('target').value;
@@ -756,7 +819,7 @@
       $('connectNote').innerHTML = 'Versi online — perangkat cukup tersambung ke <b>internet</b> (Wi-Fi venue atau data seluler). ' +
         'Semua perangkat harus <b>login Google</b> dengan email kru. Link <b>Remote HP</b> &amp; <b>Controller</b> memuat kunci kontrol; link <b>Layar</b> hanya bisa melihat. ' +
         `Ruang: <b>${esc(ST.room.id)}</b>`;
-      [['Hp', ST.link('/hp', true)], ['Display', ST.link('/display', false)], ['Share', ST.link('/share', false)], ['Ctrl', ST.link('/controller', true)]].forEach(([k, url]) => {
+      [['Hp', ST.link('/hp', true)], ['Display', ST.link('/display', false)], ['Share', ST.link('/share', false)], ['Back', ST.link('/backstage', false)], ['Ctrl', ST.link('/controller', true)]].forEach(([k, url]) => {
         $('url' + k).textContent = url;
         try { $('qr' + k).innerHTML = QR.svg(url); } catch (e) { $('qr' + k).textContent = ''; }
       });
@@ -769,7 +832,7 @@
       $('ipPick').hidden = true;
       const st = cl.status === 'online' ? '' : ' <b style="color:var(--amber)">Saat ini aplikasi belum tersambung internet — link ini mulai jalan begitu internet ada.</b>';
       $('connectNote').innerHTML = 'Lewat internet — HP / laptop cukup punya <b>internet</b> (Wi-Fi mana saja atau data seluler), tidak harus satu Wi-Fi. Perangkat harus <b>login Google</b> dengan email kru.' + st;
-      [['Hp', cl.links.hp], ['Display', cl.links.display], ['Share', cl.links.share], ['Ctrl', cl.links.controller]].forEach(([k, url]) => {
+      [['Hp', cl.links.hp], ['Display', cl.links.display], ['Share', cl.links.share], ['Back', cl.links.backstage || cl.links.display.replace('/display', '/backstage')], ['Ctrl', cl.links.controller]].forEach(([k, url]) => {
         $('url' + k).textContent = url;
         try { $('qr' + k).innerHTML = QR.svg(url); } catch (e) { $('qr' + k).textContent = ''; }
       });
@@ -788,7 +851,7 @@
     }
     const base = ST.baseUrl(info, local ? (selectedIp || info.ips[0]) : '');
     const kh = ST.localKey ? '#k=' + ST.localKey : '';
-    [['Hp', '/hp'], ['Display', '/display'], ['Share', '/share'], ['Ctrl', '/controller']].forEach(([k, p]) => {
+    [['Hp', '/hp'], ['Display', '/display'], ['Share', '/share'], ['Back', '/backstage'], ['Ctrl', '/controller']].forEach(([k, p]) => {
       const url = base + p + kh;
       $('url' + k).textContent = url;
       try { $('qr' + k).innerHTML = QR.svg(url); } catch (e) { $('qr' + k).textContent = ''; }

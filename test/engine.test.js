@@ -1,0 +1,117 @@
+// Logika bersama (engine.js): timer, kunci show, laporan, library, impor, batalkan.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const E = require('../public/js/engine.js');
+
+function setup() {
+  const S = E.defaultState();
+  let t = 1_000_000;
+  const x = (a, p) => E.exec(S, a, p || {}, 'FOH', { now: t });
+  return { S, x, adv: ms => { t += ms; }, now: () => t };
+}
+
+test('start, jeda, tambah waktu, berikutnya', () => {
+  const { S, x, adv } = setup();
+  assert.ok(x('start').ok);
+  adv(5000); x('pause');
+  assert.equal(S.timer.elapsed, 5000);
+  x('add', { seconds: 60 });
+  assert.equal(S.timer.adjust, 60000);
+  x('next');
+  assert.equal(S.currentId, S.rundown[1].id);
+  assert.equal(S.timer.elapsed, 0);
+});
+
+test('field FOH: jam mulai, PIC, catatan dibersihkan', () => {
+  const { S, x } = setup();
+  const r = x('timer_add', { title: 'Band', start: '9.05', pic: ' Agung ', notes: 'cue\r\nlampu' });
+  const t = S.rundown.find(z => z.id === r.data.id);
+  assert.equal(t.start, '09:05');
+  assert.equal(t.pic, 'Agung');
+  assert.equal(t.notes, 'cue\nlampu');
+});
+
+test('kunci show: rundown & dokumen terkunci, timer tetap jalan', () => {
+  const { S, x } = setup();
+  x('lock', { on: true });
+  assert.equal(S.plan.locked, true);
+  for (const a of ['timer_add', 'timer_delete', 'timer_move', 'rundown_import', 'restore']) {
+    const r = x(a, { id: S.rundown[0].id, items: [{ title: 'A' }], rundown: [] });
+    assert.equal(r.ok, false, a);
+    assert.match(r.error, /terkunci/);
+  }
+  assert.ok(x('start').ok);
+  assert.ok(x('add', { seconds: 30 }).ok);
+  assert.ok(x('restore_timer', { currentId: S.currentId, timer: { running: false, elapsed: 0, adjust: 0 } }).ok);
+  assert.ok(x('message', { text: 'WRAP UP' }).ok);
+  x('lock', { on: false });
+  assert.ok(x('timer_delete', { id: S.rundown[0].id }).ok);
+});
+
+test('batalkan hapus timer: restore mengembalikan id & posisi', () => {
+  const { S, x } = setup();
+  const snap = JSON.parse(JSON.stringify({ rundown: S.rundown, currentId: S.currentId, timer: S.timer }));
+  x('timer_delete', { id: S.rundown[0].id });
+  assert.equal(S.rundown.length, 4);
+  x('restore', snap);
+  assert.deepEqual(S.rundown.map(t => t.id), snap.rundown.map(t => t.id));
+  assert.equal(S.currentId, snap.currentId);
+});
+
+test('laporan: aktual per segmen, pindah tak sengaja tidak dicatat, ulang dihitung', () => {
+  const { S, x, adv } = setup();
+  x('start'); adv(100000);
+  x('reset', { autostart: true }); adv(50000);
+  x('next'); adv(2000);
+  x('next'); adv(30000);           // segmen 2 hanya 2 dtk → dibuang
+  x('pause');
+  const it = S.report.items;
+  assert.equal(it.length, 2);
+  assert.equal(it[0].run, 150000);
+  assert.equal(it[0].title, 'Opening');
+  assert.equal(it[1].title, 'Commercial Break');
+  assert.equal(it[1].end, 0);
+  assert.equal(it[1].run + E.segEl(S.timer, 0), 30000);
+  x('report_reset');
+  assert.equal(S.report.items.length, 0);
+});
+
+test('library show: simpan, timpa nama sama, buka, hapus', () => {
+  const { S, x } = setup();
+  x('plan', { name: 'Episode 12', start: '19:00', end: '21:00' });
+  assert.equal(x('show_save', {}).data.updated, false);
+  x('timer_add', { title: 'Tambahan' });
+  assert.equal(x('show_save', { name: 'episode 12' }).data.updated, true);
+  assert.equal(S.shows.length, 1);
+  assert.equal(S.shows[0].rundown.length, 6);
+  x('rundown_import', { items: [{ title: 'Lain', duration: 60 }] });
+  assert.equal(S.rundown.length, 1);
+  x('show_open', { id: S.shows[0].id });
+  assert.equal(S.rundown.length, 6);
+  assert.equal(S.plan.end, '21:00');
+  x('show_delete', { id: S.shows[0].id });
+  assert.equal(S.shows.length, 0);
+});
+
+test('normalize: plan, report, shows bertahan & data lama tetap terbaca', () => {
+  const { S, x, adv } = setup();
+  x('plan', { name: 'X', end: '23:01' }); x('show_save', {}); x('start'); adv(9000); x('next');
+  const n = E.normalize(JSON.parse(JSON.stringify(S)));
+  assert.equal(n.plan.end, '23:01');
+  assert.equal(n.shows.length, 1);
+  assert.equal(n.report.items.length, 2); // next saat jalan langsung memulai segmen berikut
+  const old = E.normalize({ rundown: [{ id: 'a', title: 'Lama', duration: 60 }], bridge: { apiKey: 'x' } });
+  assert.equal(old.rundown[0].notes, '');
+  assert.equal(old.plan.locked, false);
+  assert.equal(old.bridge, undefined);
+});
+
+test('laporan: show baru setelah jeda > 6 jam memulai laporan baru', () => {
+  const { S, x, adv } = setup();
+  x('start'); adv(60000); x('pause'); x('next'); x('start'); adv(30000); x('pause');
+  x('load', { id: S.rundown[0].id });
+  assert.equal(S.report.items.length, 2);
+  adv(7 * 3600 * 1000); x('start'); adv(5000); x('pause');
+  assert.equal(S.report.items.length, 1);
+  assert.equal(S.report.items[0].id, S.rundown[0].id);
+});

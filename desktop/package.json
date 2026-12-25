@@ -10,7 +10,7 @@
   "scripts": {
     "stage": "node scripts/stage-content.js",
     "start": "npm run stage && electron .",
-    "dist:mac": "npm run stage && electron-builder --mac --x64 --arm64 --publish never",
+    "dist:mac": "npm run stage && node scripts/dist-mac.js",
     "dist:win": "npm run stage && electron-builder --win --x64 --publish never"
   },
   "devDependencies": {

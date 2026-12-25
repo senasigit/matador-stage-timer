@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d11">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Backstage · Stage Timer</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/css/ui.css">
+<style>
+  body { padding: env(safe-area-inset-top) 0 calc(20px + env(safe-area-inset-bottom)); }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 0 14px; }
+  .b-top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin: 0 -14px; background: rgba(11, 13, 17, .95); border-bottom: 1px solid var(--line); }
+  .b-top .who { flex: 1; min-width: 0; }
+  .b-top b { display: block; font-size: 15px; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .b-top small { color: var(--muted); font-size: 12px; }
+  .b-clock { font-size: 24px; font-weight: bold; font-variant-numeric: tabular-nums; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); flex: none; }
+  .dot.on { background: var(--green); }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+  @media (min-width: 980px) { .grid { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; } .now { position: sticky; top: 70px; } }
+  .now { padding: 16px 18px; border-radius: var(--r); background: var(--panel); border: 1px solid var(--line); }
+  .now-h { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: bold; color: var(--muted); }
+  .badge { padding: 4px 9px; border-radius: 6px; background: var(--panel2); font-size: 11px; letter-spacing: .1em; }
+  .badge.run { background: rgba(34, 197, 94, .16); color: var(--green); }
+  .badge.over { background: rgba(239, 68, 68, .2); color: var(--red); }
+  .badge.pause { background: rgba(245, 165, 36, .16); color: var(--amber); }
+  .offs { margin-left: auto; padding: 4px 9px; border-radius: 6px; font-size: 11px; letter-spacing: .08em; }
+  .offs.ok { background: rgba(34, 197, 94, .16); color: var(--green); }
+  .offs.late { background: rgba(239, 68, 68, .2); color: #ff8a8a; }
+  .offs.early { background: rgba(59, 130, 246, .2); color: #93c5fd; }
+  .n-title { margin-top: 10px; font-size: 24px; font-weight: bold; line-height: 1.2; }
+  .n-sub { margin-top: 2px; color: var(--muted); font-size: 14px; }
+  .n-time { margin: 6px 0 4px; font-size: clamp(72px, 16vw, 150px); font-weight: bold; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .ph-yellow { color: var(--yellow); } .ph-red, .ph-over { color: var(--red); }
+  .bar { height: 6px; border-radius: 3px; background: var(--panel2); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--green); }
+  .bar i.ph-yellow { background: var(--yellow); } .bar i.ph-red, .bar i.ph-over { background: var(--red); }
+  .n-notes { margin-top: 12px; padding: 8px 12px; border-left: 3px solid var(--amber); border-radius: 4px; background: rgba(245, 165, 36, .08); color: #f7d699; font-size: 15px; white-space: pre-line; }
+  .n-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0 0; }
+  .n-meta dt { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .n-meta dd { margin: 2px 0 0; font-size: 16px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .n-meta dd.late { color: #ff8a8a; }
+  .msg { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: #fff; color: #000; font-size: 20px; font-weight: bold; text-align: center; white-space: pre-line; }
+  .msg.c-yellow { background: var(--yellow); } .msg.c-green { background: var(--green); } .msg.c-red { background: var(--red); color: #fff; }
+  .sched { border-radius: var(--r); background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+  .sched h2 { display: flex; justify-content: space-between; gap: 10px; margin: 0; padding: 14px 16px; font-size: 15px; border-bottom: 1px solid var(--line); }
+  .sched h2 small { color: var(--muted); font-weight: normal; }
+  .hd, .it { display: grid; grid-template-columns: 30px 64px 64px minmax(0, 1fr) 72px; gap: 10px; align-items: start; padding: 10px 16px; }
+  .hd { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line); padding-top: 8px; padding-bottom: 8px; }
+  .it { border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .it:last-child { border-bottom: 0; }
+  .it .no { color: var(--dim); font-weight: bold; }
+  .it .t { font-weight: bold; }
+  .it .s { margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+  .it .nt { margin-top: 4px; font-size: 12.5px; color: #e6c27a; white-space: pre-line; }
+  .it .pl { color: var(--muted); }
+  .it .ex.late { color: #ff8a8a; font-weight: bold; } .it .ex.early { color: #93c5fd; font-weight: bold; }
+  .it .du { text-align: right; }
+  .it.done { opacity: .5; }
+  .it.skip { opacity: .35; }
+  .it.now { background: #11291b; box-shadow: inset 3px 0 0 var(--green); }
+  .it.now .no { color: var(--green); }
+  .tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: var(--green); color: #002a10; font-size: 10px; letter-spacing: .08em; vertical-align: 2px; }
+  .empty { padding: 30px 16px; text-align: center; color: var(--muted); }
+  @media (max-width: 560px) {
+    .hd, .it { grid-template-columns: 22px 62px minmax(0, 1fr) 58px; gap: 8px; padding: 9px 12px; }
+    .hd { font-size: 10px; letter-spacing: .02em; }
+    .hd .c-pl, .it .pl { display: none; }
+    .n-meta { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="b-top">
+    <i class="dot" id="dot"></i>
+    <div class="who"><b id="brand">BACKSTAGE</b><small id="showName">Stage Timer · kru</small></div>
+    <div class="b-clock" id="clock">--:--</div>
+  </header>
+  <div class="grid">
+    <section class="now">
+      <div class="now-h"><span class="badge" id="state">SIAP</span><span id="pos"></span><span class="offs" id="offs" hidden></span></div>
+      <div class="n-title" id="title">—</div>
+      <div class="n-sub" id="sub"></div>
+      <div class="n-time" id="time">--:--</div>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="n-notes" id="notes" hidden></div>
+      <div class="msg" id="msg" hidden></div>
+      <dl class="n-meta">
+        <div><dt>Berikutnya</dt><dd id="next">—</dd></div>
+        <div><dt>Akhir show ±</dt><dd id="end">--:--</dd></div>
+        <div id="cfBox" hidden><dt>Batas akhir <span id="cfAt"></span></dt><dd id="cf">--</dd></div>
+      </dl>
+    </section>
+    <section class="sched">
+      <h2>Jadwal <small id="schedInfo"></small></h2>
+      <div class="hd"><span>#</span><span class="c-pl">Rencana</span><span>Perkiraan</span><span>Segmen</span><span style="text-align:right">Durasi</span></div>
+      <div id="list"></div>
+    </section>
+  </div>
+</div>
+<script src="/js/core.js"></script>
+<script src="/js/engine.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/schedule.js"></script>
+<script>
+(function () {
+  'use strict';
+  var C = window.STCore, SC = window.STSchedule;
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  var S = null, listKey = '', last = {};
+  function set(id, v) { if (last[id] !== v) { last[id] = v; $(id).textContent = v; } }
+  ST.from = 'HP';
+  ST.connect('other');
+  ST.onStatus(function (c) { $('dot').className = 'dot' + (c ? ' on' : ''); });
+  ST.on(function (s) { S = s; listKey = ''; tick(); });
+
+  function tick() {
+    if (!S) return;
+    var now = ST.now(), tz = ST.tz(), d = S.display, off = C.clockOffset(S);
+    var clk = function (ms) { return ms == null ? '--:--' : C.formatClock(ms, tz, d.hour12, false); };
+    set('clock', C.formatClock(now + off, tz, d.hour12, true));
+    set('brand', d.brand || 'BACKSTAGE');
+    set('showName', (S.plan && S.plan.name ? S.plan.name + ' · ' : '') + 'Backstage kru');
+    var sc = SC.compute(S, now, tz), v = sc.view, t = v.timer;
+    set('title', t ? t.title : 'Belum ada timer');
+    set('sub', t ? [t.speaker, t.pic && 'PIC ' + t.pic].filter(Boolean).join(' · ') : '');
+    set('pos', t ? 'Segmen ' + (v.index + 1) + ' / ' + v.count : '');
+    set('time', v.text);
+    $('time').className = 'n-time ph-' + v.phase;
+    $('bar').style.width = v.progress == null ? (v.live ? '100%' : '0') : (v.progress * 100).toFixed(1) + '%';
+    $('bar').className = 'ph-' + v.phase;
+    var badge = 'SIAP', bc = '';
+    if (!t) badge = 'KOSONG';
+    else if (v.live) { badge = 'LIVE'; bc = 'run'; }
+    else if (v.phase === 'over' && (v.running || v.elapsed > 0)) { badge = 'LEWAT WAKTU'; bc = 'over'; }
+    else if (v.running) { badge = 'BERJALAN'; bc = 'run'; }
+    else if (v.elapsed > 0) { badge = 'JEDA'; bc = 'pause'; }
+    set('state', badge);
+    $('state').className = 'badge ' + bc;
+    var notes = t && t.notes ? t.notes : '';
+    set('notes', notes); $('notes').hidden = !notes;
+    var m = S.message || {};
+    $('msg').hidden = !(m.visible && m.text);
+    if (m.visible) { set('msg', m.text); $('msg').className = 'msg c-' + (m.color || 'white'); }
+    var started = v.running || v.elapsed > 0 || (S.report && S.report.items.length > 0);
+    $('offs').hidden = sc.offset == null || !started;
+    if (!$('offs').hidden) { set('offs', SC.offsetText(sc.offset)); $('offs').className = 'offs ' + (Math.abs(sc.offset) < 30 ? 'ok' : sc.offset > 0 ? 'late' : 'early'); }
+    var nx = v.next ? sc.rows[v.index + 1] : null;
+    set('next', v.next ? v.next.title + (nx && nx.start ? ' · ' + clk(nx.start) : '') : '—');
+    set('end', clk(sc.expectedEnd));
+    var pe = S.plan && S.plan.end;
+    $('cfBox').hidden = !pe;
+    if (pe) {
+      var cf = C.todTarget(pe, tz, now + off), diff = sc.expectedEnd && cf ? Math.round((sc.expectedEnd - cf) / 1000) : null;
+      set('cfAt', pe);
+      set('cf', diff == null ? '--' : diff > 0 ? 'LEWAT +' + C.formatDur(diff, diff >= 3600) : 'aman');
+      $('cf').className = diff > 0 ? 'late' : '';
+    }
+    renderList(sc, clk);
+  }
+
+  function renderList(sc, clk) {
+    var rd = S.rundown || [];
+    var rows = rd.map(function (t, i) {
+      var r = sc.rows[i] || {};
+      var dm = r.planned != null && r.start != null ? Math.round((r.start - r.planned) / 60000) : 0;
+      var exCls = r.status !== 'done' && Math.abs(dm) >= 1 ? (dm > 0 ? 'late' : 'early') : '';
+      return { cls: r.status, pl: r.planned != null ? clk(r.planned) : '', ex: r.start != null ? clk(r.start) : '', exCls: exCls, t: t };
+    });
+    var key = JSON.stringify([rows.map(function (r) { return [r.cls, r.pl, r.ex, r.exCls]; }), rd, S.currentId]);
+    if (key === listKey) return;
+    listKey = key;
+    set('schedInfo', rd.length + ' segmen' + (S.plan && S.plan.start ? ' · mulai ' + S.plan.start : ''));
+    $('list').innerHTML = rows.length ? rows.map(function (r, i) {
+      var t = r.t, dur = t.mode === 'tod' ? '→ ' + (t.target || '') : C.formatDur(t.duration, t.duration >= 3600);
+      var sub = [t.speaker, t.pic && 'PIC ' + t.pic].filter(Boolean).join(' · ');
+      return '<div class="it ' + r.cls + '"' + (r.cls === 'now' ? ' id="cur"' : '') + '><span class="no">' + (i + 1) + '</span>' +
+        '<span class="pl">' + esc(r.pl) + '</span><span class="ex ' + r.exCls + '">' + esc(r.ex) + '</span>' +
+        '<div><div class="t">' + esc(t.title) + (r.cls === 'now' ? '<span class="tag">SEKARANG</span>' : '') + '</div>' +
+        (sub ? '<div class="s">' + esc(sub) + '</div>' : '') + (t.notes ? '<div class="nt">' + esc(t.notes) + '</div>' : '') + '</div>' +
+        '<span class="du">' + esc(dur) + '</span></div>';
+    }).join('') : '<div class="empty">Rundown masih kosong.</div>';
+    var cur = $('cur');
+    if (cur && S.currentId !== last.curId) {
+      var firstView = last.curId === undefined;
+      last.curId = S.currentId;
+      var wide = window.innerWidth >= 980;
+      // HP: kartu "sekarang" ada di atas — jadwal hanya ikut digulir bila kru sedang melihat jadwal
+      var nowCard = document.querySelector('section.now');
+      var viewingList = nowCard && window.scrollY > nowCard.getBoundingClientRect().bottom + window.scrollY - 60;
+      if (wide || (!firstView && viewingList)) {
+        var top = cur.getBoundingClientRect().top + window.scrollY - (wide ? 80 : 140);
+        if (Math.abs(window.scrollY - top) > 40) window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+    }
+  }
+  setInterval(tick, 250);
+})();
+</script>
+</body>
+</html>

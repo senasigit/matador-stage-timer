@@ -119,19 +119,21 @@
 
   // ───────── Data ─────────
   function cleanTimer(src, base) {
-    var t = assign({ id: uid(), title: 'Segmen baru', speaker: '', mode: 'down', duration: 300, target: '', yellow: 60, red: 15 }, base || {});
+    var t = assign({ id: uid(), title: 'Segmen baru', speaker: '', mode: 'down', duration: 300, target: '', yellow: 60, red: 15,
+      start: '', pic: '', notes: '' }, base || {});
     src = src || {};
     if (src.title !== undefined) t.title = str(src.title, 80).trim() || 'Tanpa judul';
     if (src.speaker !== undefined) t.speaker = str(src.speaker, 80).trim();
+    // Untuk FOH saja (tidak tampil di layar panggung): jam mulai rencana, PIC, catatan / cue
+    if (src.start !== undefined) t.start = hhmm(src.start);
+    if (src.pic !== undefined) t.pic = str(src.pic, 80).trim();
+    if (src.notes !== undefined) t.notes = str(src.notes, 1000).replace(/\r\n?/g, '\n').trim();
     if (inList(MODES, src.mode)) t.mode = src.mode;
     if (src.duration !== undefined) {
       var d = Core.parseDuration(src.duration, 's');
       if (d != null) t.duration = clamp(d, 0, 99 * 3600);
     }
-    if (src.target !== undefined) {
-      var m = /^(\d{1,2}):(\d{2})/.exec(String(src.target || ''));
-      t.target = m && +m[1] < 24 && +m[2] < 60 ? ('0' + m[1]).slice(-2) + ':' + m[2] : '';
-    }
+    if (src.target !== undefined) t.target = hhmm(src.target);
     ['yellow', 'red'].forEach(function (k) {
       if (src[k] !== undefined) {
         var v = Core.parseDuration(src[k], 's');
@@ -139,6 +141,59 @@
       }
     });
     return t;
+  }
+
+  /** Jam "H:MM" / "HH:MM(:SS)" → "HH:MM", selain itu ''. */
+  function hhmm(v) {
+    var m = /^\s*(\d{1,2})[:.](\d{2})/.exec(String(v == null ? '' : v));
+    return m && +m[1] < 24 && +m[2] < 60 ? ('0' + m[1]).slice(-2) + ':' + m[2] : '';
+  }
+
+  // ───────── Rencana show: nama, jam mulai, batas akhir (hard time / curfew), kunci ─────────
+  function defaultPlan() { return { name: '', start: '', end: '', locked: false }; }
+  function cleanPlan(raw, base) {
+    var P = assign(defaultPlan(), base || {});
+    if (!raw || typeof raw !== 'object') return P;
+    if (raw.name !== undefined) P.name = str(raw.name, 80).trim();
+    if (raw.start !== undefined) P.start = hhmm(raw.start);
+    if (raw.end !== undefined) P.end = hhmm(raw.end);
+    if (raw.locked !== undefined) P.locked = !!raw.locked;
+    return P;
+  }
+
+  // ───────── Laporan show: rencana vs aktual per segmen ─────────
+  var REPORT_MAX = 400;
+  function cleanReportItem(x) {
+    if (!x || typeof x !== 'object' || typeof x.id !== 'string') return null;
+    return {
+      id: x.id.slice(0, 32), title: str(x.title, 80), mode: inList(MODES, x.mode) ? x.mode : 'down',
+      planned: Math.max(0, num(x.planned)), adj: num(x.adj), start: num(x.start), end: num(x.end), run: num(x.run)
+    };
+  }
+  function cleanReport(raw) {
+    var items = toArray(raw && raw.items) || [];
+    return { items: items.map(cleanReportItem).filter(Boolean).slice(-REPORT_MAX), at: num(raw && raw.at) };
+  }
+
+  // ───────── Library show (disimpan & dibuka lagi, mis. "Matador Episode 12") ─────────
+  var SHOWS_MAX = 40;
+  function cleanShow(x) {
+    if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id) return null;
+    var rd = toArray(x.rundown) || [];
+    return {
+      id: x.id.slice(0, 32), name: str(x.name, 80).trim() || 'Tanpa nama', at: num(x.at),
+      plan: cleanPlan(x.plan, { locked: false }),
+      rundown: rd.slice(0, 300).map(function (t) { return cleanTimer(t, { id: typeof t.id === 'string' && t.id ? t.id.slice(0, 32) : uid() }); })
+    };
+  }
+  function cleanRundown(list, keepIds) {
+    var arr = toArray(list) || [];
+    var seen = {};
+    return arr.slice(0, 300).map(function (t) {
+      var id = keepIds && t && typeof t.id === 'string' && t.id && !seen[t.id] ? t.id.slice(0, 32) : uid();
+      seen[id] = 1;
+      return cleanTimer(t, { id: id });
+    });
   }
 
   function cleanPresets(list) {
@@ -236,6 +291,9 @@
       media: { docId: null, page: 1, visible: false, pip: true },
       logos: { event: null, team: null },
       video: defaultVideo(),
+      plan: defaultPlan(),
+      report: { items: [], at: 0 },
+      shows: [],
       sync: { link: '' }
     };
   }
@@ -322,6 +380,10 @@
     }
     if (raw.sync) s.sync.link = str(raw.sync.link, 400);
     if (raw.video) s.video = cleanVideo(raw.video);
+    if (raw.plan) s.plan = cleanPlan(raw.plan);
+    if (raw.report) s.report = cleanReport(raw.report);
+    var sh = toArray(raw.shows);
+    if (sh) s.shows = sh.map(cleanShow).filter(Boolean).slice(0, SHOWS_MAX);
     return s;
   }
 
@@ -613,6 +675,88 @@
     style_reset: function (S) {
       STYLE_KEYS.forEach(function (k) { S.display[k] = DEFAULT_DISPLAY[k]; });
     },
+    // ---- Rencana show & kunci ----
+    lock: function (S, p) { S.plan.locked = onOff(first(p.on, p.value), S.plan.locked); },
+    plan: function (S, p) {
+      var locked = S.plan.locked;
+      S.plan = cleanPlan({ name: p.name, start: p.start, end: p.end }, S.plan);
+      S.plan.locked = locked;
+    },
+    // Kembalikan rundown (batalkan / pulihkan cadangan). p.timer hanya dipakai bila timer aktifnya sama.
+    restore: function (S, p) {
+      if (!toArray(p.rundown)) throw new Error('Data rundown tidak valid');
+      var prev = S.currentId;
+      S.rundown = cleanRundown(p.rundown, true);
+      var cid = String(first(p.currentId, prev, ''));
+      S.currentId = S.rundown.some(function (t) { return t.id === cid; }) ? cid : (S.rundown[0] ? S.rundown[0].id : null);
+      var T = p.timer;
+      if (T && typeof T === 'object' && S.currentId === cid) {
+        S.timer = { running: !!T.running, startedAt: num(T.startedAt), elapsed: Math.max(0, num(T.elapsed)), adjust: num(T.adjust) };
+        if (S.timer.running && !S.timer.startedAt) S.timer.running = false;
+      } else if (S.currentId !== prev) runReset(S);
+      if (p.plan && typeof p.plan === 'object') {
+        var locked = S.plan.locked;
+        S.plan = cleanPlan(p.plan);
+        S.plan.locked = locked;
+      }
+    },
+    // Batalkan perubahan timer saja (tambah / kurangi waktu, pindah segmen, ulang) — tetap bisa saat show dikunci.
+    restore_timer: function (S, p) {
+      var cid = String(p.currentId || '');
+      if (indexOfId(S, cid) < 0) throw new Error('Timer itu sudah tidak ada di rundown');
+      var T = p.timer && typeof p.timer === 'object' ? p.timer : {};
+      S.currentId = cid;
+      S.timer = { running: !!T.running, startedAt: num(T.startedAt), elapsed: Math.max(0, num(T.elapsed)), adjust: num(T.adjust) };
+      if (S.timer.running && !S.timer.startedAt) S.timer.running = false;
+    },
+    // Impor rundown dari Excel / CSV / Google Sheets (baris sudah dipetakan di controller).
+    rundown_import: function (S, p) {
+      var items = cleanRundown(p.items, false);
+      if (!items.length) throw new Error('Tidak ada baris yang bisa diimpor');
+      if (p.mode === 'append') {
+        if (S.rundown.length + items.length > 300) throw new Error('Rundown maksimal 300 timer');
+        S.rundown = S.rundown.concat(items);
+        if (!S.currentId) { S.currentId = items[0].id; runReset(S); }
+      } else {
+        S.rundown = items;
+        S.currentId = items[0].id;
+        runReset(S);
+      }
+      if (p.plan && typeof p.plan === 'object') S.plan = cleanPlan({ name: p.plan.name, start: p.plan.start, end: p.plan.end }, S.plan);
+      return { count: items.length };
+    },
+    // ---- Library show ----
+    show_save: function (S, p, from, c) {
+      var name = str(first(p.name, S.plan.name, ''), 80).trim() || 'Show tanpa nama';
+      var i = -1, k;
+      for (k = 0; k < S.shows.length; k++) {
+        if ((p.id && S.shows[k].id === String(p.id)) || (!p.id && S.shows[k].name.toLowerCase() === name.toLowerCase())) i = k;
+      }
+      if (i < 0 && S.shows.length >= SHOWS_MAX) throw new Error('Library penuh (maks ' + SHOWS_MAX + ' show) — hapus show lama dulu');
+      var sh = cleanShow({ id: i >= 0 ? S.shows[i].id : uid(), name: name, at: c.now, plan: assign({}, S.plan, { name: name }), rundown: S.rundown });
+      if (i >= 0) S.shows.splice(i, 1);
+      S.shows.unshift(sh);
+      if (!S.plan.name) S.plan.name = name;
+      return { id: sh.id, updated: i >= 0 };
+    },
+    show_open: function (S, p) {
+      var sh = null;
+      for (var k = 0; k < S.shows.length; k++) if (S.shows[k].id === String(p.id)) sh = S.shows[k];
+      if (!sh) throw new Error('Show tidak ditemukan');
+      S.rundown = cleanRundown(sh.rundown, true);
+      S.currentId = S.rundown[0] ? S.rundown[0].id : null;
+      runReset(S);
+      S.plan = cleanPlan(sh.plan, { locked: false });
+      S.plan.name = sh.name;
+      return { count: S.rundown.length };
+    },
+    show_delete: function (S, p) {
+      var n = S.shows.length;
+      S.shows = S.shows.filter(function (x) { return x.id !== String(p.id); });
+      if (S.shows.length === n) throw new Error('Show tidak ditemukan');
+    },
+    report_reset: function (S, p, from, c) { S.report = { items: [], at: c.now }; },
+
     // Mode online: file sudah diunggah ke database, lalu didaftarkan di sini.
     doc_add: function (S, p, from, c) {
       if (!c.cloud) throw new Error('Perintah tidak dikenal: doc_add');
@@ -659,6 +803,49 @@
     'video_layout'
   ];
   var MESSAGE_ACTIONS = ['message', 'message_hide', 'message_toggle', 'message_clear'];
+  // Saat show dikunci: rundown & dokumen tidak bisa diubah / dihapus (timer, pesan & layar tetap bisa).
+  var LOCKED = ['timer_add', 'timer_update', 'timer_delete', 'timer_move', 'restore', 'rundown_import', 'show_open',
+    'doc_delete', 'doc_clear'];
+
+  // ───────── Catatan laporan show (otomatis setiap kali segmen dimulai / ditinggalkan) ─────────
+  function segEl(T, now) { return Math.max(0, num(T.elapsed) + (T.running ? Math.max(0, now - T.startedAt) : 0)); }
+  function lastOpen(R) { var x = R.items[R.items.length - 1]; return x && !x.end ? x : null; }
+  function closeItem(R, it, addMs, now) {
+    it.run += addMs;
+    it.end = now;
+    // Pindah segmen tak sengaja (< 5 detik) tidak dicatat
+    if (it.end - it.start < 5000 && it.run < 5000 && R.items[R.items.length - 1] === it) R.items.pop();
+  }
+  var REPORT_GAP = 6 * 3600 * 1000;
+  function trackReport(S, b, now) {
+    var R = S.report, open = lastOpen(R);
+    var bEl = segEl(b.timer, now);
+    var switched = S.currentId !== b.id;
+    if (open) {
+      if (open.id !== b.id) { closeItem(R, open, 0, now); open = null; }
+      else if (switched) { closeItem(R, open, bEl, now); open = null; }
+      else open.run += bEl - segEl(S.timer, now); // ulang / batalkan: aktual = run + waktu berjalan sekarang
+    }
+    var t = cur(S);
+    if (t && S.timer.running && !open) {
+      var last = R.items[R.items.length - 1];
+      if (last && last.id === t.id && now - last.end < 30000) {
+        last.end = 0;
+        last.run -= segEl(S.timer, now);
+        open = last;
+      } else {
+        // show baru (mis. hari berikutnya): laporan lama tidak dicampur bila tidak ada aktivitas > 6 jam
+        if (last && last.end && now - last.end > REPORT_GAP) { R.items = []; R.at = 0; }
+        open = { id: t.id, title: t.title, mode: t.mode, planned: t.duration, adj: 0, start: now, end: 0, run: 0 };
+        R.items.push(open);
+        if (R.items.length > REPORT_MAX) R.items.shift();
+        if (!R.at) R.at = now;
+      }
+    }
+    if (open && t && open.id === t.id) {
+      open.title = t.title; open.mode = t.mode; open.planned = t.duration; open.adj = Math.round(S.timer.adjust / 1000);
+    }
+  }
   function isExternal(name) { return inList(EXTERNAL, name); }
 
   /**
@@ -676,10 +863,15 @@
     if (from === 'HP' && !S.display.remoteControl && !inList(MESSAGE_ACTIONS, name)) {
       return { ok: false, error: 'Kontrol timer dari HP sedang dinonaktifkan oleh FOH', name: name };
     }
+    if (S.plan && S.plan.locked && inList(LOCKED, name)) {
+      return { ok: false, error: 'Show terkunci — buka kunci dulu untuk mengubah rundown / dokumen', name: name, locked: true };
+    }
     var ctx = { now: opts.now != null ? opts.now : Date.now(), cloud: !!opts.cloud, adjustMs: 0, removedDocs: [] };
+    var before = { id: S.currentId, timer: assign({}, S.timer) };
     var data;
     try {
       data = fn(S, p, from, ctx);
+      if (S.report) trackReport(S, before, ctx.now);
     } catch (e) {
       return { ok: false, error: e.message, name: name };
     }
@@ -693,7 +885,7 @@
     EXTERNAL: EXTERNAL,
     setUid: function (fn) { uidFn = fn; },
     uid: uid, str: str, first: first, truthy: truthy, hasTarget: hasTarget, toArray: toArray,
-    cleanTimer: cleanTimer, applyDisplay: applyDisplay, defaultState: defaultState, normalize: normalize,
+    cleanTimer: cleanTimer, hhmm: hhmm, segEl: segEl, LOCKED: LOCKED, applyDisplay: applyDisplay, defaultState: defaultState, normalize: normalize,
     cur: cur, curIndex: curIndex,
     normalizeAction: normalizeAction, isExternal: isExternal, exec: exec
   };

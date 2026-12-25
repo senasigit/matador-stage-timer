@@ -1,6 +1,16 @@
-# Stage Timer — MATADOR TV
+# Matador Show — aplikasi team show MATADOR TV
 
-Timer panggung berbasis web untuk **time keeper & show director** di FOH. Ada tiga cara pakai:
+Aplikasi utama untuk **time keeper & show director** di FOH. Isinya beberapa **modul** yang memakai data show
+yang sama (satu ruang), jadi perubahan di satu modul langsung terlihat di modul lain:
+
+| Modul | Untuk |
+|---|---|
+| **Stage Timer** | Controller FOH: rundown, timer, pesan, layar panggung, video, dokumen, QLab |
+| **Rundown & Produksi** | Menyusun rundown seperti spreadsheet, impor Excel / Google Sheets, library show, ekspor PDF/Excel, laporan show, cadangan |
+| **Backstage kru** | Jadwal hidup untuk kru (hanya lihat): segmen sekarang, berikutnya, PIC, catatan, perkiraan jam, telat / lebih cepat |
+| Script MC | *Segera* |
+
+Ada tiga cara pakai:
 
 - **Aplikasi Mac / Windows** (disarankan untuk show): layar panggung otomatis layar penuh di monitor kedua,
   jalan tanpa internet, ikut ter-update sendiri. Lihat [bagian 9](#9-aplikasi-mac--windows).
@@ -13,8 +23,10 @@ dari tombol **Hubungkan HP** (link memuat kunci akses).
 
 | Halaman | Alamat | Untuk |
 |---|---|---|
-| Beranda | `http://IP:3000/` | Pilih fungsi perangkat + QR untuk HP/layar |
+| Beranda | `http://IP:3000/` | Pilih modul / fungsi perangkat + QR untuk HP/layar |
 | **Controller FOH** | `http://IP:3000/controller` | Operator: rundown, mulai/jeda, ubah waktu, pesan, dokumen |
+| **Rundown & Produksi** | `http://IP:3000/produksi` | Susun rundown, impor/ekspor, library, laporan, cadangan |
+| **Backstage kru** | `http://IP:3000/backstage` (atau `/kru`) | Jadwal hidup untuk kru, hanya lihat |
 | **Layar Panggung** | `http://IP:3000/display` | TV / monitor panggung (confidence monitor) |
 | **Remote HP** | `http://IP:3000/hp` | Kirim pesan & kontrol dari HP |
 | Share layar | `http://IP:3000/share` | Laptop presentasi mengirim layarnya ke panggung |
@@ -64,6 +76,32 @@ Daftar lengkap juga ada di tombol ⌨ di header controller.
 | + / − | Tambah / kurangi 1 menit | J | Jam besar |
 | M | Ketik pesan | F | Flash |
 | Esc | Sembunyikan pesan | PgUp / PgDn | Halaman dokumen (clicker presentasi) |
+| ⌘Z / Ctrl+Z | Batalkan perubahan terakhir | | |
+
+### Rundown & Produksi (modul terpisah)
+
+Tombol **Produksi** di judul rundown (atau kartu di Beranda) membuka modul ini di tab baru, supaya controller
+timer tetap bersih. Semua perubahan langsung tersinkron ke controller, layar, HP dan Backstage.
+
+- **Rundown** — tabel seperti spreadsheet: *Jam mulai rencana*, judul, durasi, jenis, pengisi, **PIC**, **catatan**
+  (catatan hanya untuk FOH & kru, tidak tampil di panggung). Kolom **Perkiraan** menghitung jam mulai
+  sebenarnya dari posisi show saat ini.
+- **Show** — nama show, **jam mulai** dan **batas akhir / curfew**. Controller menampilkan
+  **TELAT +MM:SS / LEBIH CEPAT / TEPAT WAKTU** dibanding rencana, dan peringatan saat perkiraan akhir show
+  melewati batas akhir. **Library**: simpan show / template, lalu buka lagi kapan saja (maks. 40).
+  **Ekspor** rundown ke Excel, PDF (cetak) atau file `.json`.
+- **Impor** — tempel dari Excel / Google Sheets, unggah `.xlsx` / `.csv`, atau tempel link Google Sheets publik.
+  Kolom (judul, jam, durasi, pengisi, PIC, catatan) dikenali otomatis dan bisa diubah. Untuk file production
+  guide dengan banyak sheet, sheet rundown dipilih otomatis. Baris *curfew / cut mutlak* menjadi batas akhir.
+- **Laporan** — rekap setelah show: jam mulai & selesai, rencana vs aktual per segmen, selisih total.
+  Ekspor ke Excel atau PDF.
+- **Cadangan** — 30 versi terakhir disimpan otomatis di browser. Pulihkan dengan satu klik.
+
+Fitur pengaman di controller:
+- **Kunci show** (ikon gembok): rundown & dokumen tidak bisa diubah / dihapus tidak sengaja saat show.
+  Timer, pesan dan layar tetap bisa dikontrol.
+- **Batalkan** (⌘Z / Ctrl+Z, atau tombol *Batalkan* yang muncul sesudah hapus / reset / impor).
+- **Peringatan layar panggung terputus**: banner merah + bunyi bila semua layar panggung hilang koneksi.
 
 ## 3. Layar panggung
 
@@ -268,12 +306,14 @@ Logika timer dipakai bersama oleh server lokal dan versi online (`public/js/engi
 
 ## 9. Aplikasi Mac & Windows
 
-Installer ada di <https://github.com/senasigit/matador-stage-timer/releases/latest>
+Installer ada di repo publik khusus unduhan (tanpa source code):
+<https://github.com/senasigit/matador-stage-timer-downloads/releases/latest>
 (`.dmg` untuk Mac Apple Silicon / Intel, macOS 12 Monterey atau lebih baru; `.exe` untuk Windows 10/11).
 
 - **Mac, pertama kali dibuka**: klik kanan → *Open* → *Open*. Di macOS terbaru: Pengaturan Sistem →
   Privasi & Keamanan → *Buka Saja*. Bila muncul "rusak / damaged": jalankan
-  `xattr -cr "/Applications/Stage Timer.app"` di Terminal. (Aplikasi belum ditandatangani Apple.)
+  `xattr -cr "/Applications/Stage Timer.app"` di Terminal. (Aplikasi belum ditandatangani Apple. Cara
+  menyalakan tanda tangan & notarisasi: [desktop/SIGNING.md](desktop/SIGNING.md).)
 - **Windows**: bila SmartScreen muncul → *More info* → *Run anyway*.
 - **Layar panggung otomatis**: saat aplikasi dibuka atau HDMI / monitor dicolok, layar panggung langsung
   **layar penuh di monitor kedua** (bukan monitor controller). Menu **Layar panggung** untuk memilih
@@ -307,10 +347,20 @@ Installer ada di <https://github.com/senasigit/matador-stage-timer/releases/late
   sendiri (folder `desktop/`), aplikasi menampilkan **notifikasi + banner "Versi baru tersedia — Unduh"**
   yang langsung mengunduh installer yang cocok (Mac Apple Silicon / Intel / Windows).
 - **Rilis installer baru**: `tools/release-desktop.sh 1.0.3` — menaikkan versi, membuat installer di GitHub
-  Actions, lalu `firebase deploy` supaya semua aplikasi terpasang mendapat notifikasi unduh.
+  Actions, menyalin installer ke repo publik `matador-stage-timer-downloads`, lalu `firebase deploy` supaya
+  semua aplikasi terpasang mendapat notifikasi unduh.
   Lokal: `cd desktop && npm install && npm run dist:mac`.
 - Di browser biasa (tanpa aplikasi), tombol *Buka layar* di Chrome / Edge juga membuka layar panggung
   langsung layar penuh di monitor kedua (izinkan *Pengelolaan jendela* saat diminta).
+
+## 10. Test
+
+```bash
+npm test
+```
+
+Menguji logika timer & laporan (`engine.js`), impor spreadsheet, jadwal / perkiraan jam, dan server lokal
+(halaman modul, HTTP, OSC, penyimpanan).
 
 ---
 
