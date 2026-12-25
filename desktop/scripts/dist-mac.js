@@ -7,6 +7,11 @@
 const { build, Platform, Arch } = require('electron-builder');
 const pkg = require('../package.json');
 
+// GitHub Actions mengisi secret yang belum dibuat dengan string kosong; electron-builder membaca CSC_LINK kosong
+// sebagai path folder → gagal. Hapus variabel kosong supaya build ad-hoc tetap jalan.
+for (const k of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID']) {
+  if (process.env[k] !== undefined && !String(process.env[k]).trim()) delete process.env[k];
+}
 const signed = !!process.env.CSC_LINK;
 const notarize = signed && !!(process.env.APPLE_ID && process.env.APPLE_APP_SPECIFIC_PASSWORD && process.env.APPLE_TEAM_ID);
 const mac = Object.assign({}, pkg.build.mac);
