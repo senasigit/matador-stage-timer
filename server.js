@@ -685,6 +685,9 @@ async function verifyLogin(rt) {
   saveSecure();
   return t.email;
 }
+function tokenUid() {
+  try { const p = JSON.parse(Buffer.from(tokCache.token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')); return String(p.user_id || p.sub || ''); } catch (e) { return ''; }
+}
 async function idToken() {
   if (!secure.login) return '';
   if (tokCache && tokCache.exp - Date.now() > 120000) return tokCache.token;
@@ -931,6 +934,9 @@ function loadCs() {
     off: !!j.off,               // pengguna memutus sinkron
     pids: Array.isArray(j.pids) ? j.pids.filter(x => typeof x === 'string') : [],
     skew: Number.isFinite(j.skew) ? j.skew : 0,
+    // Ruang lama (sebelum ada "ruang aktif akun") dianggap otomatis: ikut ruang yang dipakai di web.
+    auto: j.auto === undefined ? !!j.room : !!j.auto,
+    linkedAt: Number.isFinite(j.linkedAt) ? j.linkedAt : 0,
   };
 }
 const cs = loadCs();
@@ -974,7 +980,7 @@ function publicStatus() {
 }
 function cloudPublic() {
   return {
-    linked: !!cs.room, room: cs.room, off: cs.off, status: publicStatus(), app: APP,
+    linked: !!cs.room, room: cs.room, off: cs.off, status: publicStatus(), app: APP, follows: true,
     error: cloud.error, at: cloud.at, pending: cloud.pending, links: cs.off ? null : cloudLinks(),
   };
 }
@@ -1367,6 +1373,12 @@ async function cloudRun(gen) {
           }
         }
       });
+      const uid = tokenUid();
+      if (uid) streams.push(openStream(`me/${uid}`, (ev, p, data) => {
+        if (!mine()) return;
+        mirrors.me = applyEvent(mirrors.me || null, ev, p, data);
+        followMyRoom(mirrors.me, db);
+      }));
       cloud.streams = streams;
       const failed = Promise.race(streams.map(s => s.done));
       let timer;
@@ -1402,6 +1414,26 @@ async function cloudRun(gen) {
     await new Promise(r => setTimeout(r, delay));
     delay = Math.min(30000, delay * 2);
   }
+}
+
+// ---------- Ruang aktif akun (me/<uid>): aplikasi ikut ruang yang dibuka / dibuat di web ----------
+let following = '';
+function followMyRoom(v, db) {
+  if (!v || typeof v !== 'object' || !/^[a-z0-9]{8,32}$/.test(v.room || '') || !/^[a-z0-9]{16,64}$/.test(v.key || '')) return;
+  if (v.room === cs.room || following === v.room) return;
+  if (!(cs.auto || (+v.at || 0) > (cs.linkedAt || 0))) return; // ruang yang dipilih di aplikasi sesudahnya tetap dipakai
+  following = v.room;
+  rtdb(db, 'GET', `rooms/${v.room}/s`, undefined, 'shallow=true').then(ok => {
+    if (!ok) return; // ruang itu sudah dihapus
+    console.log(`[online] mengikuti ruang yang dipakai di web: ${v.room}`);
+    return cloudUse({ origin: cs.origin || ONLINE, room: v.room, key: v.key }, 'online', { linkedAt: +v.at || now() });
+  }).catch(e => console.warn('[online] tidak bisa pindah ke ruang web:', e.message)).finally(() => { following = ''; });
+}
+async function claimMyRoom(db) {
+  const uid = tokenUid();
+  if (!uid || !cs.room) return;
+  await rtdb(db, 'PUT', `me/${uid}`, { room: cs.room, key: cs.key, at: { '.sv': 'timestamp' } })
+    .catch(e => console.warn('[online] gagal menandai ruang aktif:', e.message));
 }
 
 /** Mulai / ulangi sinkron (dipanggil saat start, setelah login, setelah menyambung ruang). */
@@ -1447,7 +1479,7 @@ async function cloudStop(clearRemote) {
 }
 
 /** Buat ruang online baru berisi show di aplikasi ini. */
-async function cloudCreate() {
+async function cloudCreate(manual) {
   if (!secure.login) throw new Error('Masuk dengan akun Google kru dulu');
   const db = await onlineDb(ONLINE);
   if (!(await idToken())) throw new Error('Masuk dengan akun Google kru dulu');
@@ -1457,14 +1489,19 @@ async function cloudCreate() {
     [`proof/${room}`]: { k: key, t: { '.sv': 'timestamp' } },
     [`rooms/${room}/s/display`]: dbShape(state.display),
   });
+  // Belum ada ruang aktif di akun ini (atau dibuat manual) → ruang ini jadi ruang aktif, web ikut membukanya.
+  const uid = tokenUid();
+  const mine = uid ? await rtdb(db, 'GET', `me/${uid}`).catch(() => null) : null;
   await cloudUse({ origin: ONLINE, room, key }, 'local');
+  if (manual || !mine) await claimMyRoom(db);
   console.log(`[online] ruang online baru dibuat: ${room}`);
   return room;
 }
-async function cloudUse(L, prefer) {
+async function cloudUse(L, prefer, opt) {
   await cloudStop(false);
   const same = L.room === cs.room;
-  Object.assign(cs, { origin: L.origin, room: L.room, key: L.key, files: same ? cs.files : {}, skip: same ? cs.skip : {}, lastH: {}, initial: prefer, off: false, pids: [] });
+  Object.assign(cs, { origin: L.origin, room: L.room, key: L.key, files: same ? cs.files : {}, skip: same ? cs.skip : {}, lastH: {}, initial: prefer, off: false, pids: [],
+    auto: false, linkedAt: (opt && opt.linkedAt) || now() });
   cloud.dropFiles = new Set();
   saveCs();
   broadcast();
@@ -1480,7 +1517,7 @@ async function handleSyncApi(req, res, sub) {
     if (!secure.login) throw new Error('Masuk dengan akun Google kru dulu (Pengaturan → Akun & akses)');
     if (sub === 'sync/create') {
       if (cs.room && !cs.off && !body.force) throw new Error('Sudah tersambung ke ruang ' + cs.room);
-      const room = await cloudCreate();
+      const room = await cloudCreate(true);
       return sendJson(res, 200, { ok: true, room });
     }
     if (sub === 'sync/link') {
@@ -1489,6 +1526,7 @@ async function handleSyncApi(req, res, sub) {
       const db = await onlineDb(L.origin);
       if (!(await rtdb(db, 'GET', `rooms/${L.room}/s`, undefined, 'shallow=true'))) throw new Error('Ruang online tidak ditemukan');
       await cloudUse(L, body.prefer === 'local' ? 'local' : 'online');
+      await claimMyRoom(db);
       return sendJson(res, 200, { ok: true, room: L.room });
     }
     if (sub === 'sync/off') {

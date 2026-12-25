@@ -963,7 +963,7 @@
   // ───────── Pengaturan: offline & online ─────────
   // Status sinkron online aplikasi (server lokal) — dipakai chip di header & tab Offline & online
   const CLOUD_TXT = {
-    online: ['ok', 'Tersinkron online', 'Isi show tersimpan di ruang online & ikut berubah dari web / HP mana saja.'],
+    online: ['ok', 'Tersinkron online', 'Isi show tersimpan di ruang online & ikut berubah dari web / HP mana saja. Versi web yang dibuka dengan akun Google yang sama otomatis masuk ke ruang ini; membuka / membuat ruang lain di web membuat aplikasi ikut pindah.'],
     connecting: ['wait', 'Menyambung ke online…', 'Menghubungi ruang online…'],
     offline: ['wait', 'Offline — aplikasi tetap jalan', 'Tidak ada internet. Aplikasi, layar & HP di Wi-Fi venue tetap jalan normal; perubahan dikirim otomatis saat internet kembali.'],
     error: ['bad', 'Sinkron bermasalah', ''],

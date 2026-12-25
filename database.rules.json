@@ -32,6 +32,14 @@
         ".validate": "newData.hasChildren(['k', 't'])"
       }
     },
+    // Ruang aktif tiap akun (dipakai bersama aplikasi desktop & web). Hanya pemiliknya yang bisa baca / tulis.
+    "me": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && auth.token.email_verified == true && (root.child('allow').child(auth.token.email.toLowerCase().replace('.', ',')).exists() || root.child('admins').child(auth.token.email.toLowerCase().replace('.', ',')).val() === true)",
+        ".validate": "!newData.exists() || (newData.hasChildren(['room', 'key', 'at']) && newData.child('room').isString() && newData.child('room').val().matches(/^[a-z0-9]{8,32}$/) && newData.child('key').isString() && root.child('keys').child(newData.child('room').val()).val() === newData.child('key').val() && newData.child('at').val() === now)"
+      }
+    },
     "rooms": {
       "$room": {
         // Hanya kru yang login (termasuk layar panggung).

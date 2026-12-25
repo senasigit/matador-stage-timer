@@ -290,6 +290,9 @@ Installer ada di <https://github.com/senasigit/matador-stage-timer/releases/late
     tampil di layar panggung (di jaringan seluler yang ketat kadang tidak bisa tersambung).
   - **Pengaturan → Offline & online**: status, *Buka versi web*, *Matikan sinkron*, atau *Pindah ke ruang
     online lain* (tempel link Controller dari versi web, pilih memakai isi ruang online atau isi aplikasi).
+  - **Satu ruang untuk aplikasi & web**: tiap akun Google punya satu *ruang aktif*. Membuka versi web tanpa link
+    otomatis masuk ke ruang itu; membuka link ruang lain / membuat ruang baru di controller web membuat aplikasi
+    (login dengan akun yang sama) ikut pindah, memakai isi ruang web.
   - Jam aplikasi diselaraskan dengan jam server online, jadi hitungan mundur di web / HP sama persis.
 - **Update**: setiap `firebase deploy`, aplikasi mengunduh tampilan & fitur terbaru di latar belakang
   (dicek tanda tangan & isinya), lalu memakainya saat aplikasi dibuka lagi atau lewat menu **Bantuan →

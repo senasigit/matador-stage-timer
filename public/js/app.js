@@ -58,7 +58,7 @@
       ST.mode = 'cloud';
       readRoom();
       return cloudInit(cfg).then(function () {
-        return ST.skipLogin ? 'cloud' : requireLogin().then(function () { return 'cloud'; });
+        return ST.skipLogin ? 'cloud' : requireLogin().then(adoptMyRoom).then(function () { return 'cloud'; });
       }, function (e) {
         ST.cloudError = e.message;
         ST.toast('Gagal memuat Firebase — cek koneksi internet', 'err');
@@ -313,6 +313,34 @@
     ST.room = { id: r, key: RX_KEY.test(k) ? k : '' };
     ST.viewOnly = !ST.room.key;
   }
+  // ---------- Ruang aktif akun ini (me/<uid>): dipakai bersama aplikasi Mac/Windows & web ----------
+  // Membuka halaman tanpa link → masuk ke ruang aktif. Membuka link ruang / membuat ruang di controller →
+  // ruang itu menjadi ruang aktif, dan aplikasi desktop yang login dengan akun yang sama ikut pindah.
+  var myRoomKnown = null; // isi me/<uid> saat halaman dibuka (null = belum ada / tidak terbaca)
+  function myRef() { var u = auth && auth.currentUser; return db && u ? db.ref('me/' + u.uid) : null; }
+  function adoptMyRoom() {
+    var ref = myRef(), h = parseQs(location.hash), q = parseQs(location.search);
+    ST.explicitRoom = RX_ROOM.test(String(h.r || q.r || '').toLowerCase());
+    if (!ref) return;
+    var read = ref.once('value').then(function (s) { return s.val(); }, function () { return null; });
+    var late = new Promise(function (resolve) { setTimeout(function () { resolve(undefined); }, 3000); }); // offline: jangan menunggu
+    return Promise.race([read, late]).then(function (v) {
+      if (v === undefined) return;
+      myRoomKnown = v && RX_ROOM.test(v.room) && RX_KEY.test(v.key) ? v : false;
+      if (myRoomKnown && !ST.explicitRoom && myRoomKnown.room !== ST.room.id) {
+        ST.room = { id: myRoomKnown.room, key: myRoomKnown.key };
+        ST.viewOnly = false;
+      }
+    });
+  }
+  function claimMyRoom() {
+    var ref = myRef();
+    if (!ref || !ST.room.id || !ST.room.key) return;
+    if (myRoomKnown && myRoomKnown.room === ST.room.id) return;
+    myRoomKnown = { room: ST.room.id, key: ST.room.key };
+    ref.set({ room: ST.room.id, key: ST.room.key, at: window.firebase.database.ServerValue.TIMESTAMP }).catch(function () { /* abaikan */ });
+  }
+
   /** Simpan ruang di perangkat ini (controller/HP), supaya halaman bisa dibuka ulang tanpa link. */
   ST.rememberRoom = function () {
     if (ST.room.id && ST.room.key) { lsSet('st_room', ST.room.id); lsSet('st_key', ST.room.key); }
@@ -350,6 +378,7 @@
         ST.room = { id: id, key: key };
         ST.viewOnly = false;
         ST.rememberRoom();
+        claimMyRoom();
         return ST.room;
       });
     });
@@ -493,6 +522,8 @@
     }
     keepRoomInUrl(role === 'controller' || role === 'remote');
     if ((role === 'controller' || role === 'remote') && ST.room.key) ST.rememberRoom();
+    // Controller yang dibuka lewat link ruang (atau belum ada ruang aktif) → jadikan ruang aktif akun ini.
+    if (role === 'controller' && ST.room.key && (ST.explicitRoom || myRoomKnown === false)) claimMyRoom();
 
     // Salinan terakhir di perangkat: layar & controller tetap tampil walau dibuka ulang saat sinyal putus.
     var cacheName = 'st_cache_' + R;
