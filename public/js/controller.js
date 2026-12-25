@@ -1015,7 +1015,7 @@
   }
   $('cloudOn').addEventListener('click', () => {
     const c = (S && S.cloudSync) || {};
-    syncPost(c.linked ? 'on' : 'create', {}, 'Sinkron online aktif');
+    syncPost(c.linked ? 'on' : 'create', c.linked ? {} : { join: true }, 'Sinkron online aktif');
   });
   $('cloudOff').addEventListener('click', () => {
     if (!confirm('Matikan sinkron online?\nAplikasi tetap jalan di Wi-Fi venue, tapi web & HP lewat internet tidak ikut berubah.')) return;
@@ -1089,6 +1089,8 @@
     $('frameColorRow').hidden = d.frame !== 'solid';
     if (live($('sBrand'))) $('sBrand').value = d.brand || '';
     if (live($('sTeam'))) $('sTeam').value = d.team || '';
+    if (live($('sTimesUp'))) $('sTimesUp').value = d.timesUpText || 'TIMES UP!';
+    $('sTimesUp').disabled = d.timesUp === false;
     const tzSel = $('sTz');
     if (!tzSel.options.length) tzSel.innerHTML = tzOptions();
     if (live(tzSel)) tzSel.value = d.timezone || '';
@@ -1138,6 +1140,8 @@
   $('segH12').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) sendStyle({ hour12: b.dataset.v === '1' }, 0); });
   $('sBrand').addEventListener('input', e => sendStyle({ brand: e.target.value.trim() }, 400));
   $('sTeam').addEventListener('input', e => sendStyle({ team: e.target.value.trim() }, 400));
+  $('sTimesUp').addEventListener('input', e => { const v = e.target.value.trim(); if (v) sendStyle({ timesUpText: v }, 400); });
+  $('sTimesUp').addEventListener('change', e => { if (!e.target.value.trim()) { e.target.value = 'TIMES UP!'; sendStyle({ timesUpText: 'TIMES UP!' }, 0); } });
   $('sTz').addEventListener('change', e => sendStyle({ timezone: e.target.value }, 0));
   dlgStyle.querySelectorAll('[data-off]').forEach(b => b.addEventListener('click', () => {
     const delta = +b.dataset.off;

@@ -72,6 +72,9 @@ dan muncul tanda **OFFLINE** kecil; layar menyambung ulang sendiri.
 Di controller: **Layar panggung → Gaya tampilan**. Semua perubahan langsung terlihat di preview dan di layar.
 
 - **Angka timer**: warna, ukuran (30–100%), tebal/normal, warna kuning & merah sendiri.
+- **Waktu habis**: tulisan besar **TIMES UP!** saat waktu habis (bisa diganti, mis. *WAKTU HABIS*, maks. 40 huruf,
+  atau dimatikan). Hitungan lewat waktu (merah, `+00:12`) tetap tampil di bawahnya; di mode *Video + timer*
+  dan saat dokumen tampil, tulisan ini menggantikan judul di kotak timer kecil.
 - **Teks & latar**: warna khusus, atau ikut mode siang/malam.
 - **Bingkai**: tanpa / warna tetap / *ikut status* (hijau saat jalan, kuning, merah saat waktu hampir habis), tebal bisa diatur.
 - **Logo & nama**: nama acara + logo acara (kiri atas), nama tim show + logo tim (kanan atas), ukuran logo.

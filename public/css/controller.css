@@ -309,3 +309,4 @@ input[type=color].auto { opacity: .35; }
 .conn-mode { display: flex; margin: 4px 0 10px; }
 .conn-mode button { flex: 1; justify-content: center; }
 .cloudchip.ok, .cloudchip.wait, .cloudchip.bad { color: var(--text); }
+.style-sec > .check + .fld { margin-top: 10px; }

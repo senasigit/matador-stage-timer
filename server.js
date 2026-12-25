@@ -1528,7 +1528,7 @@ async function handleSyncApi(req, res, sub) {
     if (!secure.login) throw new Error('Masuk dengan akun Google kru dulu (Pengaturan → Akun & akses)');
     if (sub === 'sync/create') {
       if (cs.room && !cs.off && !body.force) throw new Error('Sudah tersambung ke ruang ' + cs.room);
-      const room = await cloudCreate(true);
+      const room = await cloudCreate(!body.join); // join: tombol Aktifkan → gabung ke ruang aktif akun bila ada
       return sendJson(res, 200, { ok: true, room });
     }
     if (sub === 'sync/link') {

@@ -52,6 +52,12 @@
   .overtag { display: none; flex: 0 0 auto; background: var(--red); color: #fff; font-size: 3.6vh; font-weight: bold; letter-spacing: .14em; padding: .7vh 1.4vw; border-radius: .8vh; }
   .phase-over .overtag { display: inline-block; }
   .view-clock .overtag { display: none !important; }
+  /* Waktu habis: tulisan besar (bisa diganti), hitungan lewat waktu tetap tampil di bawahnya */
+  .timesup { display: none; flex: 0 0 auto; max-width: 94vw; margin-top: 1vh; color: var(--red); font-weight: bold; line-height: 1.05;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; font-size: min(15vh, calc(140vw / var(--tul, 9))); }
+  .tu-on.phase-over .timesup { display: block; }
+  .tu-on.phase-over .overtag { display: none; }
+  .view-clock .timesup { display: none !important; }
 
   .timerbox { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
   .timer { display: inline-block; font-weight: var(--dw); color: var(--digit); line-height: 1; white-space: nowrap; letter-spacing: -.01em; font-size: 20vh; transition: color .3s; }
@@ -161,6 +167,7 @@
   </header>
   <main class="main">
     <div class="titlerow"><span class="overtag">LEWAT WAKTU</span><span class="title" id="title">Menghubungkan…</span></div>
+    <div class="timesup" id="timesUp">TIMES UP!</div>
     <div class="timerbox" id="timerbox"><span class="timer" id="timer">--:--</span></div>
     <div class="sub"><span id="speaker"></span><span id="next"></span></div>
     <div class="progress"><i id="bar"></i></div>
@@ -191,7 +198,7 @@
   if (preview) document.body.className = 'preview';
   function $(id) { return document.getElementById(id); }
 
-  var stage = $('stage'), elTimer = $('timer'), elBox = $('timerbox'), elTitle = $('title'),
+  var stage = $('stage'), elTimer = $('timer'), elTimesUp = $('timesUp'), elBox = $('timerbox'), elTitle = $('title'),
       elSpeaker = $('speaker'), elNext = $('next'), elClock = $('clock'), elTz = $('tz'), elBar = $('bar'),
       elMsg = $('msg'), elMsgText = $('msgText'), elDim = $('dim'), elBlack = $('blackout'), elFlash = $('flash'),
       elOff = $('offline'), elBrand = $('brand'), elOnAir = $('onair'), elDoc = $('docbox'), elDocImg = $('docimg'),
@@ -481,6 +488,10 @@
     if (cache.ob !== ob) { cache.ob = ob; stage.style.setProperty('--ob', ob); }
     var key = on ? [V.src.type, V.src.label, V.src.id].join('|') : '';
     if (key === vidKey) return;
+    if (preview && on && document.hidden) { // tidak terlihat: jangan tarik video dulu
+      if (vidKey) stopVideo();
+      vidKey = ''; pausedHidden = true; return;
+    }
     vidKey = key;
     stopVideo();
     setVidMsg('');
@@ -549,13 +560,9 @@
       });
     };
     if (!preview) { run(); return; }
-    // Preview (controller / HP): pakai kamera di perangkat ini hanya bila kameranya memang terpasang di sini;
-    // selain itu ambil videonya dari layar panggung (diteruskan lewat jaringan / internet).
-    camGranted().then(function (ok) { return ok ? listCams() : []; }).then(function (cams) {
-      if (tok !== vidTok) return;
-      var here = (cams || []).some(function (c) { return c.label && (!src.label || c.label === src.label); });
-      if (here) run(); else startRelay(tok);
-    }, function () { if (tok === vidTok) startRelay(tok); });
+    // Preview (controller / HP): selalu ambil video dari layar panggung (diteruskan lewat jaringan / internet),
+    // jangan buka kamera perangkat ini — nama kamera bisa sama (mis. "FaceTime HD Camera") padahal kamera lain.
+    startRelay(tok);
   }
   var relayBad = {};
   function startRelay(tok) {
@@ -645,7 +652,10 @@
           if (pc.connectionState !== 'connected' || !sender.getParameters) return;
           var p = sender.getParameters();
           if (!p.encodings || !p.encodings.length) p.encodings = [{}];
-          p.encodings[0].maxBitrate = 2500000; // cukup tajam untuk preview, ringan untuk data seluler
+          p.encodings[0].maxBitrate = 1500000; // cukup tajam untuk preview, hemat data seluler (± 650 MB/jam)
+          p.encodings[0].maxFramerate = 30;
+          var w = (t.getSettings && t.getSettings().width) || 0;
+          if (w > 1280) p.encodings[0].scaleResolutionDownBy = w / 1280; // preview cukup 720p
           sender.setParameters(p).catch(function () {});
         });
       });
@@ -660,6 +670,13 @@
         .catch(function (e) { if (window.console) console.error(e); });
     });
   }
+  // Preview tidak terlihat (HP terkunci / pindah aplikasi / tab lain) → hentikan video, sambung lagi saat terlihat.
+  var pausedHidden = false;
+  if (preview) document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      if (vidPc) { pausedHidden = true; vidKey = ''; stopVideo(); }
+    } else if (pausedHidden) { pausedHidden = false; updateVideo(); }
+  });
   // Laporkan kamera yang sudah diizinkan (supaya controller bisa memilihnya)
   if (!preview) ST.ready.then(function () { camGranted().then(function (g) { if (g) listCams(); }); });
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
@@ -699,6 +716,10 @@
       setText(elNext, 'next', v.next ? 'Berikutnya: ' + v.next.title : '');
     }
     setText(elTimer, 'timer', text);
+    var tu = d.timesUp !== false && d.view !== 'clock' && !!(v.running || v.elapsed > 0), tuText = d.timesUpText || 'TIMES UP!';
+    cls('tu-on', tu);
+    if (cache.tuText !== tuText) { cache.tuText = tuText; elTimesUp.textContent = tuText; stage.style.setProperty('--tul', String(Math.max(4, tuText.length))); }
+    var tuNow = tu && phase === 'over';
     if (phase !== curPhase) {
       stage.classList.remove('phase-' + curPhase);
       stage.classList.add('phase-' + phase);
@@ -716,12 +737,12 @@
     updateVideo();
     if (classes['vid-mix']) {
       setText(elOvlTime, 'ovl', text);
-      setText(elOvlTitle, 'ovlT', d.view === 'clock' ? '' : (v.timer ? v.timer.title : ''));
+      setText(elOvlTitle, 'ovlT', d.view === 'clock' ? '' : tuNow ? tuText : (v.timer ? v.timer.title : ''));
     }
     updateDoc();
     if (classes['doc-on']) {
       setText(elPipTime, 'pip', d.view === 'clock' ? clk : v.text);
-      setText(elPipTitle, 'pipTitle', d.view === 'clock' ? (d.clockTz === false ? '' : C.tzLabel(tz)) : (v.timer ? v.timer.title : ''));
+      setText(elPipTitle, 'pipTitle', d.view === 'clock' ? (d.clockTz === false ? '' : C.tzLabel(tz)) : tuNow ? tuText : (v.timer ? v.timer.title : ''));
     } else {
       fitTimer(text);
     }

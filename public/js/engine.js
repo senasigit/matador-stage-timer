@@ -26,7 +26,9 @@
     frame: 'none', frameColor: '#ffffff', frameWidth: 6,
     team: '', logoScale: 100,
     // Jam realtime
-    clockSeconds: true, clockTz: true, clockScale: 100, clockOffset: 0
+    clockSeconds: true, clockTz: true, clockScale: 100, clockOffset: 0,
+    // Waktu habis: tulisan besar di atas hitungan lewat waktu
+    timesUp: true, timesUpText: 'TIMES UP!'
   };
   var STYLE_KEYS = ['digitColor', 'textColor', 'bgColor', 'warnColor', 'dangerColor', 'clockColor', 'digitScale', 'digitWeight',
     'frame', 'frameColor', 'frameWidth', 'logoScale', 'clockSeconds', 'clockTz', 'clockScale'];
@@ -153,7 +155,7 @@
     brand: function (v) { return str(v, 40).trim(); }
   };
   ['blackout', 'onAir', 'showClock', 'showTitle', 'showSpeaker', 'showProgress', 'showNext', 'hour12', 'remoteControl',
-    'clockSeconds', 'clockTz'].forEach(function (k) {
+    'clockSeconds', 'clockTz', 'timesUp'].forEach(function (k) {
     DISPLAY_RULES[k] = function (v) { return typeof v === 'boolean' ? v : undefined; };
   });
   function numRule(min, max) {
@@ -171,6 +173,7 @@
   DISPLAY_RULES.frame = function (v) { return inList(['none', 'solid', 'phase'], v) ? v : undefined; };
   DISPLAY_RULES.frameWidth = numRule(1, 20);
   DISPLAY_RULES.team = function (v) { return str(v, 40).trim(); };
+  DISPLAY_RULES.timesUpText = function (v) { return str(v, 40).trim() || 'TIMES UP!'; };
   DISPLAY_RULES.logoScale = numRule(40, 250);
   DISPLAY_RULES.clockScale = numRule(40, 250);
   DISPLAY_RULES.clockOffset = numRule(-86400, 86400);
