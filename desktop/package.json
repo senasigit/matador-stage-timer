@@ -1,7 +1,7 @@
 {
   "name": "matador-stage-timer",
   "productName": "Stage Timer",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Stage Timer Matador TV — aplikasi desktop (controller FOH + layar panggung)",
   "main": "main.js",
   "private": true,
