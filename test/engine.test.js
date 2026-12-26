@@ -164,3 +164,20 @@ test('"Sampai jam…" yang sudah lewat: Ulang = selesai (lewat waktu berhenti), 
   assert.equal(V().live, true); assert.equal(V().done, false);
   assert.equal(E.normalize(JSON.parse(JSON.stringify(S))).timer.done, S.timer.done);
 });
+
+test('tampilan "Hanya pesan": message, toggle, alias, tersimpan', () => {
+  const { S, x } = setup();
+  x('view', { value: 'message_toggle' });
+  assert.equal(S.display.view, 'message');
+  x('view', { value: 'message_toggle' });
+  assert.equal(S.display.view, 'timer');
+  x('view', { value: 'pesan' });
+  assert.equal(S.display.view, 'message');
+  x('view', { value: 'toggle' }); // dari pesan → jam besar
+  assert.equal(S.display.view, 'clock');
+  assert.equal(x('view', { value: 'aneh' }).ok, false);
+  assert.equal(S.display.view, 'clock');
+  x('view', { value: 'message' });
+  const N = E.normalize(JSON.parse(JSON.stringify(S)));
+  assert.equal(N.display.view, 'message');
+});

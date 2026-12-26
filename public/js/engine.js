@@ -30,6 +30,8 @@
     // Waktu habis: tulisan besar di atas hitungan lewat waktu
     timesUp: true, timesUpText: 'TIMES UP!'
   };
+  // Tampilan layar panggung: timer, jam besar, atau hanya pesan (timer disembunyikan)
+  var VIEWS = ['timer', 'clock', 'message'];
   var STYLE_KEYS = ['digitColor', 'textColor', 'bgColor', 'warnColor', 'dangerColor', 'clockColor', 'digitScale', 'digitWeight',
     'frame', 'frameColor', 'frameWidth', 'logoScale', 'clockSeconds', 'clockTz', 'clockScale'];
   var LOGO_SLOTS = ['event', 'team'];
@@ -230,7 +232,7 @@
   var DISPLAY_RULES = {
     theme: function (v) { return inList(['night', 'day', 'auto'], v) ? v : undefined; },
     brightness: function (v) { var n = Number(v); return isFinite(n) && v !== '' && v !== null ? clamp(Math.round(n), 5, 100) : undefined; },
-    view: function (v) { return inList(['timer', 'clock'], v) ? v : undefined; },
+    view: function (v) { return inList(VIEWS, v) ? v : undefined; },
     timezone: function (v) { return v === '' || (typeof v === 'string' && isValidTz(v)) ? v : undefined; },
     brand: function (v) { return str(v, 40).trim(); }
   };
@@ -563,8 +565,11 @@
     view: function (S, p) {
       var v = String(first(p.value, 'toggle')).toLowerCase();
       if (v === 'jam') v = 'clock';
+      if (inList(['pesan', 'msg', 'text', 'teks', 'message_only'], v)) v = 'message';
       if (v === 'toggle') v = S.display.view === 'clock' ? 'timer' : 'clock';
-      if (!inList(['timer', 'clock'], v)) throw new Error('Tampilan: timer / clock');
+      // "Hanya pesan": bolak-balik pesan saja ↔ timer
+      if (v === 'message_toggle') v = S.display.view === 'message' ? 'timer' : 'message';
+      if (!inList(VIEWS, v)) throw new Error('Tampilan: timer / clock / message');
       S.display.view = v;
     },
     display: function (S, p) { applyDisplay(S.display, p); },

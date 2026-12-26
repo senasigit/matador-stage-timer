@@ -62,7 +62,7 @@ Untuk show, pakai kabel LAN / router sendiri bila memungkinkan dan beri IP tetap
 - **Pesan ke panggung**: ketik lalu Enter, atau klik pesan cepat. Warna & kedip bisa dipilih.
 - **Panel Layar · Video · Dokumen** (kanan bawah): satu panel bertab supaya seluruh controller muat di satu layar laptop
   tanpa scroll. Titik merah di tab = sedang tampil di panggung (blackout / on air, video, dokumen).
-- **Tab Layar**: mode **Malam / Siang / Otomatis** (siang 06:00–18:00), **kecerahan**, Flash, Blackout, ON AIR, Jam besar.
+- **Tab Layar**: mode **Malam / Siang / Otomatis** (siang 06:00–18:00), **kecerahan**, Flash, Blackout, ON AIR, Jam besar, **Hanya pesan** (timer disembunyikan di layar panggung, yang tampil hanya pesan dalam huruf besar; klik lagi untuk kembali ke timer).
 - **Jam** mengikuti waktu nyata zona lokasi (WIB / WITA / WIT / luar negeri) — atur di ⚙ Pengaturan.
   Semua layar disinkronkan ke jam server, jadi detiknya sama persis.
 
@@ -78,7 +78,7 @@ Daftar lengkap juga ada di tombol ⌨ di header controller.
 | + / − | Tambah / kurangi 1 menit | J | Jam besar |
 | M | Ketik pesan | F | Flash |
 | Esc | Sembunyikan pesan | PgUp / PgDn | Halaman dokumen (clicker presentasi) |
-| ⌘Z / Ctrl+Z | Batalkan perubahan terakhir | | |
+| ⌘Z / Ctrl+Z | Batalkan perubahan terakhir | T | Hanya pesan (timer disembunyikan) |
 
 ### Rundown & Produksi (modul terpisah)
 
@@ -225,6 +225,7 @@ Di bawah daftar terlihat jumlah item & ukuran yang terpakai.
 | `/display/theme day` | `/api/theme?value=day` | `day` / `night` / `auto` / `toggle` |
 | `/display/brightness 70` | `/api/brightness?value=70` | Kecerahan 5–100 |
 | `/display/view clock` | `/api/view?value=clock` | Jam besar / `timer` |
+| `/display/view message` | `/api/view?value=message` | Hanya pesan, tanpa timer (`message_toggle` = bolak-balik) |
 | `/doc/show 1` | `/api/doc/show?index=1` | Tampilkan dokumen no. 1 |
 | `/doc/next` · `/doc/prev` | `/api/doc/next` · `/api/doc/prev` | Slide berikutnya / sebelumnya |
 | `/doc/page 5` | `/api/doc/page?page=5` | Lompat ke halaman 5 |

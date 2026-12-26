@@ -322,6 +322,7 @@
   $('tBlackout').addEventListener('click', () => act('blackout'));
   $('tOnAir').addEventListener('click', () => act('onair'));
   $('tClock').addEventListener('click', () => act('view'));
+  $('tMsgOnly').addEventListener('click', () => act('view', { value: 'message_toggle' }));
   document.querySelectorAll('[data-disp]').forEach(cb => cb.addEventListener('change', () => act('display', { [cb.dataset.disp]: cb.checked })));
 
   function renderScreen() {
@@ -331,6 +332,7 @@
     $('tBlackout').classList.toggle('on', !!d.blackout);
     $('tOnAir').classList.toggle('on', !!d.onAir);
     $('tClock').classList.toggle('on', d.view === 'clock');
+    $('tMsgOnly').classList.toggle('on', d.view === 'message');
     document.querySelectorAll('[data-disp]').forEach(cb => { cb.checked = !!d[cb.dataset.disp]; });
   }
 
@@ -703,6 +705,7 @@
       case 'd': case 'D': act('theme', { value: 'toggle' }); break;
       case 'o': case 'O': act('onair'); break;
       case 'j': case 'J': act('view'); break;
+      case 't': case 'T': act('view', { value: 'message_toggle' }); break;
       case 'm': case 'M': msgText.focus(); break;
       case 'Escape': act('message_hide'); break;
       case 'PageDown': act('doc_next'); break;
@@ -727,7 +730,7 @@
   // titik merah di tab = sedang tampil di layar panggung
   function renderTabDots() {
     const d = S.display, V = S.video || {}, m = S.media || {};
-    $('tdScreen').className = 'tdot' + (d.blackout ? ' on' : d.onAir ? ' on' : '');
+    $('tdScreen').className = 'tdot' + (d.blackout || d.onAir || d.view === 'message' ? ' on' : '');
     $('tdVideo').className = 'tdot' + (V.layout && V.layout !== 'timer' && V.src ? ' on' : '');
     $('tdDocs').className = 'tdot' + (m.visible && m.docId ? ' on' : '');
   }
@@ -947,7 +950,7 @@
     ['/display/onair 1', '/api/onair?on=1', 'Indikator ON AIR'],
     ['/display/theme day', '/api/theme?value=day', 'Mode day / night / auto / toggle'],
     ['/display/brightness 70', '/api/brightness?value=70', 'Kecerahan 5–100'],
-    ['/display/view clock', '/api/view?value=clock', 'Jam besar (clock) atau timer'],
+    ['/display/view clock', '/api/view?value=clock', 'Jam besar (clock), hanya pesan (message) atau timer'],
     ['Dokumen & presentasi'],
     ['/doc/show 1', '/api/doc/show?index=1', 'Tampilkan dokumen nomor 1 (urutan di daftar)'],
     ['/doc/next', '/api/doc/next', 'Halaman / slide berikutnya'],

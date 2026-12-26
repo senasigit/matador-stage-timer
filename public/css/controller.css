@@ -134,7 +134,7 @@ body.dragging .drop { border-color: var(--blue); background: rgba(59, 130, 246, 
 .field-row .lbl, .checks .lbl { width: 84px; flex: none; font-size: 13px; color: var(--muted); }
 .field-row input[type=range] { flex: 1; }
 .bright-val { width: 48px; text-align: right; }
-.toggles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); gap: 8px; }
 .toggles .btn { padding: 0 8px; }
 #tBlackout.on { background: #000; border-color: var(--red); color: #fff; }
 #tOnAir.on { background: var(--red); border-color: var(--red); color: #fff; }

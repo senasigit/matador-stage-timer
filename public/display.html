@@ -58,6 +58,9 @@
   .tu-on.phase-over .timesup { display: block; }
   .tu-on.phase-over .overtag { display: none; }
   .view-clock .timesup { display: none !important; }
+  /* Hanya pesan: timer, judul, TIMES UP & bingkai lewat waktu disembunyikan; pesan memenuhi layar */
+  .view-msg .main, .view-msg #ovl, .view-msg .pip { display: none !important; }
+  .view-msg .message { flex: 1 1 auto; border-top: 0; }
 
   .timerbox { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
   .timer { display: inline-block; font-weight: var(--dw); color: var(--digit); line-height: 1; white-space: nowrap; letter-spacing: -.01em; font-size: 20vh; transition: color .3s; }
@@ -244,6 +247,7 @@
     cls('no-progress', !d.showProgress);
     cls('no-next', !d.showNext);
     cls('view-clock', d.view === 'clock');
+    cls('view-msg', d.view === 'message');
     elOnAir.className = d.onAir ? 'onair on' : 'onair';
     elDim.style.opacity = String((100 - (d.brightness || 100)) / 100);
     elBlack.style.display = d.blackout ? 'block' : 'none';
@@ -717,8 +721,9 @@
       setText(elSpeaker, 'speaker', v.timer ? v.timer.speaker : '');
       setText(elNext, 'next', v.next ? 'Berikutnya: ' + v.next.title : '');
     }
+    if (d.view === 'message') phase = 'normal'; // tanpa warna / denyut lewat waktu
     setText(elTimer, 'timer', text);
-    var tu = d.timesUp !== false && d.view !== 'clock' && !!(v.running || v.elapsed > 0), tuText = d.timesUpText || 'TIMES UP!';
+    var tu = d.timesUp !== false && d.view === 'timer' && !!(v.running || v.elapsed > 0), tuText = d.timesUpText || 'TIMES UP!';
     cls('tu-on', tu);
     if (cache.tuText !== tuText) { cache.tuText = tuText; elTimesUp.textContent = tuText; stage.style.setProperty('--tul', String(Math.max(4, tuText.length))); }
     var tuNow = tu && phase === 'over';
